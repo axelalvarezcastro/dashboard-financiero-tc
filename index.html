@@ -341,7 +341,7 @@ function processData(rows,forecast,config,ventas,previstos){
   // ---- Pasada global (todos los años) ----
   // G: totales por mes calendario, para que la base de "últimos 3 meses cerrados" cruce el cambio de año
   //    (en enero la base es oct–dic del año anterior). YRS: totales por año para el comparativo anual.
-  const G={},YRS={},GC={},recList=[],cliVar={};// GC: gasto operativo por categoría y mes calendario (para las Señales)
+  const G={},YRS={},GC={},recList=[],cliVar={},cliFirst={};// cliFirst: primer mes con cualquier ingreso de cada cliente// GC: gasto operativo por categoría y mes calendario (para las Señales)
   const preC=now.getDate()<CUTOFF_DAY;
   rows.forEach(r=>{
     const mesRaw=String(r.Mes||'').trim();if(!mesRaw)return;
@@ -356,7 +356,7 @@ function processData(rows,forecast,config,ventas,previstos){
       if(PASS_IN.includes(cn)){g.pass+=m;if(cnt)y.pass+=m;return;}
       g.i+=m;if(cnt)y.i+=m;
       const cli=r.Cliente&&String(r.Cliente).trim();
-      if(cli){const k=cliKey(cli);if(!cliVar[k])cliVar[k]={};cliVar[k][cli]=(cliVar[k][cli]||0)+1;}
+      if(cli){const k=cliKey(cli);if(!cliVar[k])cliVar[k]={};cliVar[k][cli]=(cliVar[k][cli]||0)+1;const ck=canonCli(k);if(!(ck in cliFirst)||ym<cliFirst[ck])cliFirst[ck]=ym;}
       if(isRec(r)){g.rec+=m;
         const rk=cli?canonCli(cliKey(cli)):/rebilling|whatsapp/.test(sa(String(r.Concepto||'')+' '+(r['Subcategoría']||r['Subcategoria']||'')).toLowerCase())?'~rebilling':'~otros';
         recList.push({ym,k:rk,m});}
@@ -609,7 +609,7 @@ function processData(rows,forecast,config,ventas,previstos){
     cats.forEach(c=>{if(c==='Nómina')return;const a=avg(A,k=>(GC[k]||{})[c]||0),b=avg(B,k=>(GC[k]||{})[c]||0),dd=a-b,p=pct(a,b);
       if(dd>=SIG.catMin&&(p===null||p>=SIG.catPct)&&(!up||dd>up.dd))up={c,a,b,dd,p};
       if(-dd>=SIG.catMin&&p!==null&&p<=-SIG.catPct&&(!dn||dd<dn.dd))dn={c,a,b,dd,p};});
-    if(up)add('neg',up.dd,`${up.c}: gasto en alza${up.p!==null?' '+sg(up.p):''}`,`De ${fmt(up.b)} a ${fmt(up.a)} por mes (${fmt(up.dd)} más)`);
+    if(up)add('neg',up.dd,up.b<1?`${up.c}: gasto nuevo`:`${up.c}: gasto en alza ${sg(up.p)}`,up.b<1?`${fmt(up.a)} por mes en ${out.A}; no había en ${out.B}`:`De ${fmt(up.b)} a ${fmt(up.a)} por mes (${fmt(up.dd)} más)`);
     if(dn)add('pos',-dn.dd,`${dn.c}: gasto en baja ${sg(dn.p)}`,`De ${fmt(dn.b)} a ${fmt(dn.a)} por mes (${fmt(-dn.dd)} menos)`);
     // 5. Concentración: cuánto del recurrente depende de un solo cliente
     const recA=sum(A,k=>G[k].rec);
@@ -623,7 +623,8 @@ function processData(rows,forecast,config,ventas,previstos){
         add('neg',med(pv),`${nom(k)}: sin cobros recurrentes hace 2 meses`,`Último cobro en ${ymLabel(ult)}. Pagaba ${fmt(med(pv))} por mes`);}});
     // 7. Clientes nuevos: primer cobro recurrente dentro de los últimos 3 meses cerrados
     Object.entries(recBy).forEach(([k,o])=>{if(k[0]==='~')return;const ys=Object.keys(o).map(Number).filter(y=>o[y]>0&&y<topeYM).sort((a,b)=>a-b);
-      if(ys.length&&ys[0]>=A[0]){const v=med(ys.map(y=>o[y]));add('pos',v,`Nuevo cliente con ingreso recurrente: ${nom(k)}`,`Primer cobro en ${ymLabel(ys[0])} · ${fmt(v)} por mes`);}});
+      if(ys.length&&ys[0]>=A[0]){const v=med(ys.map(y=>o[y])),ya=cliFirst[k]<A[0];// ya era cliente (set-up o proyecto) antes del período
+        add('pos',v,ya?`${nom(k)} pasó a ingreso recurrente`:`Nuevo cliente con ingreso recurrente: ${nom(k)}`,`Primer cobro recurrente en ${ymLabel(ys[0])} · ${fmt(v)} por mes`+(ya?` · cliente desde ${ymLabel(cliFirst[k])}`:''));}});
     // 8. Lo que paga cada cliente: el que más sube y el que más baja (con cobros en 2+ meses de cada período)
     let cu=null,cd=null;
     Object.entries(recBy).forEach(([k,o])=>{if(A.filter(y=>o[y]>0).length<2||B.filter(y=>o[y]>0).length<2)return;
@@ -646,7 +647,7 @@ function processData(rows,forecast,config,ventas,previstos){
       if(rr>100)add('neg',(tRet-pOp)/mYTD.length,'Retiros por encima del profit del año',`${fmt(tRet)} retirados contra ${fmt(pOp)} de profit operativo`);
       else if(rr>=SIG.retiros)add('neg',tRet*0.1/mYTD.length,`Retiros: ${rr.toFixed(0)}% del profit operativo del año`,`${fmt(tRet)} de ${fmt(pOp)}. Después de impuestos ${retenido>=0?'quedan retenidos '+fmt(retenido):'el año queda '+fmt(-retenido)+' en negativo'}`);}
     // Calidad del dato: lo que puede distorsionar las señales
-    if(audit.dupIng.length)out.dato.push(`${audit.dupIng.length} ingreso(s) posiblemente duplicado(s) por ${fmt(audit.dupIng.reduce((t,x)=>t+x.m,0))}; si lo son, inflan los ingresos`);
+    if(audit.dupIng.length)out.dato.push(`${audit.dupIng.length===1?'1 ingreso posiblemente duplicado':audit.dupIng.length+' ingresos posiblemente duplicados'} por ${fmt(audit.dupIng.reduce((t,x)=>t+x.m,0))}; si se confirma, infla los ingresos`);
     out.pos.sort((a,b)=>b.w-a.w);out.neg.sort((a,b)=>b.w-a.w);out.pos=out.pos.slice(0,SIG.max);out.neg=out.neg.slice(0,SIG.max);
     return out;})();}catch(e){console.error('Señales',e);}
 
