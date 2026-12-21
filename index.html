@@ -726,6 +726,9 @@ function renderCaja(p){
   h+=op('−')+card('Egresos pendientes',fmt(p.egresosPend),'var(--red)',p.egPendCfg?'Cargado en CONFIG':`Gasto típico ${fmt(p.gastosMed)} − ${fmt(p.gastosMes)} ya registrados en ${p.cur.mes}`);
   h+=op('=')+card('Caja proyectada al cierre',cfg?fmt(p.cajaProy):'—',cfg?(p.cajaProy>=0?'var(--accent)':'var(--red)'):'var(--text-3)',cfg?`Sin ventas nuevas: ${fmt(p.cajaProy-p.ventasProb)}`+(viejo?' · parte de un saldo desactualizado':''):'Necesita el saldo de caja','eq-res');
   h+=`</div>`;
+  // Caja de ganancias (CONFIG, O2): va debajo de la ecuación porque no forma parte de la caja operativa
+  const gan=p.fy?p.fy.cajaGan:null;
+  if(gan!==null)h+=`<div class="mrr-grid">${card('Caja de ganancias',fmt(gan),'var(--accent-light)',`≈ USD ${Math.round(gan/p.tc).toLocaleString('en-US')} · Guardada aparte: no suma en la caja proyectada al cierre`)}</div>`;
   const rows=p.cobros.filter(c=>c.esperado>0).concat(p.prevCur);
   if(rows.length){
     h+=`<div class="chart-card"><div class="chart-sub">Cobros recurrentes esperados en ${p.cur.mes}: mediana de lo pagado por cada cliente en los últimos 3 meses cerrados</div><table class="pnl-t">
