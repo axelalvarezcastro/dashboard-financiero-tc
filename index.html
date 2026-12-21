@@ -455,7 +455,12 @@ function processData(rows,forecast,config,ventas,previstos){
   const recBy={};recList.forEach(x=>{const o=recBy[x.k]=recBy[x.k]||{};o[x.ym]=(o[x.ym]||0)+x.m;});
   const lastClosed=mCerr[mCerr.length-1];
   const cobros=[];
+  // Bajas (hoja INGRESOS_PREVISTOS, Concepto "Baja de cliente"): desde ese mes no se esperan más cobros del cliente
+  const esBaja=p=>/^baja/i.test(String(p.Concepto||'').trim()),bajas={};
+  previstos.filter(esBaja).forEach(p=>{const i=MESES_ORDER.indexOf(canonMes(p['Mes inicio'],null)),cli=String(p.Cliente||'').trim();
+    if(cli&&i>=0)bajas[canonCli(cliKey(cli))]=(parseInt(p['Año']||p['Ano']||'',10)||now.getFullYear())*12+i;});
   Object.entries(recBy).forEach(([k,byM])=>{
+    if(bajas[k]!==undefined&&bajas[k]<=curYM)return;
     const vals=mCerr.map(m=>byM[m]||0).filter(v=>v>0);
     if(!vals.length||!((byM[lastClosed]||0)>0||vals.length>=2))return;
     const esperado=med(vals),cobrado=byM[curYM]||0;
@@ -470,7 +475,7 @@ function processData(rows,forecast,config,ventas,previstos){
   const prevMes={},prevCur=[],prevFut=[];
   previstos.forEach(p=>{
     const cli=String(p.Cliente||'').trim();const i0=MESES_ORDER.indexOf(canonMes(p['Mes inicio'],null));
-    if(!cli||i0<0)return;
+    if(!cli||i0<0||esBaja(p))return;
     // Solo filas del año en curso (Año vacío = año en curso)
     const anio=parseInt(p['Año']||p['Ano']||'',10)||now.getFullYear();if(anio!==now.getFullYear())return;
     const k=canonCli(cliKey(cli)),rec=/^s/i.test(sa(String(p.Recurrente||'')).trim());
