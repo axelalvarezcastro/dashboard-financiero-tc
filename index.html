@@ -111,7 +111,8 @@
     .sig-d{font-size:13px;color:var(--text-2);margin-top:3px;line-height:1.5;}
     .sig-h{display:flex;align-items:center;gap:8px;font-size:12px;font-family:'JetBrains Mono',monospace;letter-spacing:1.1px;text-transform:uppercase;margin-bottom:18px;}
     .sig-h span{font-size:11px;border:1px solid currentColor;border-radius:20px;padding:0 8px;opacity:.85;}
-    .yr{display:flex;border:1px solid var(--border2);border-radius:8px;overflow:hidden;}
+    .yr{display:flex;border:1px solid var(--border2);border-radius:8px;overflow-x:auto;max-width:100%;}
+    .header-right,.header-left{min-width:0;max-width:100%;}
     .yr button{background:transparent;border:0;color:var(--text-2);font:600 13px 'Poppins',sans-serif;padding:8px 14px;cursor:pointer;transition:all .15s;}
     .yr button:hover{color:var(--accent);}
     .yr button.on{background:var(--accent);color:var(--bg);}
@@ -122,6 +123,9 @@
     .eq-op{align-self:center;font-size:24px;font-weight:500;color:var(--text-3);font-family:'JetBrains Mono',monospace;}
     .eq-res{border-color:#c59b3f70;background:linear-gradient(180deg,#c59b3f12,var(--card));}
     .eq-warn{border-color:#e08a4570;}
+    .sel{background:var(--bg);color:var(--text-1);border:1px solid var(--border2);border-radius:8px;padding:9px 12px;font:500 13px 'Poppins',sans-serif;min-width:200px;}
+    .sel:focus{outline:none;border-color:var(--accent);}
+    .heat td{padding:9px 7px;font-size:12.5px;border:2px solid var(--card);}
     @media(max-width:1180px){.eq{grid-template-columns:1fr 1fr;}.eq-op{display:none;}.eq-res{grid-column:1/-1;}}
     @media(max-width:640px){body{padding:0 14px 60px;}.pnl-t td{padding:9px 6px;font-size:12.5px;}.pl{font-size:13px;}.pv{font-size:12.5px;}.chart-card{padding:16px;}.kpi-value{font-size:26px;}.title{font-size:20px;}.two-col{grid-template-columns:1fr;}}
   </style>
@@ -147,6 +151,7 @@ let SILENT=false;
 // YEAR: año que se está viendo. Por defecto el año en curso; se cambia con el selector del
 // encabezado o con ?anio=2026 en la URL. RAW guarda los datos ya descargados para cambiar de año sin recargar.
 const BASE_YEAR=2026;
+const MIN_YEAR=2022;// primer año con datos en el REGISTRO
 // Umbrales de las Señales (reglas fijas, sin IA). Se compara el promedio de los últimos 3 meses
 // cerrados contra los 3 anteriores.
 const SIG={
@@ -162,10 +167,12 @@ const SIG={
   retiros:75,   // % del profit operativo del año retirado a partir del cual se avisa
   max:6         // máximo de señales por columna
 };
-let YEAR=(()=>{const y=new Date().getFullYear(),q=parseInt(new URLSearchParams(location.search).get('anio'),10);return q>=BASE_YEAR&&q<=y?q:y;})();
+let YEAR=(()=>{const y=new Date().getFullYear(),q=parseInt(new URLSearchParams(location.search).get('anio'),10);return q>=MIN_YEAR&&q<=y?q:y;})();
+let HIST=new URLSearchParams(location.search).get('anio')==='historico';// vista histórica multianual
 let RAW=null;
-function setYear(y){YEAR=y;try{const u=new URL(location.href);if(y===new Date().getFullYear())u.searchParams.delete('anio');else u.searchParams.set('anio',y);history.replaceState(null,'',u);}catch(e){}
-  if(RAW){SILENT=false;render(processData(RAW.valid,RAW.forecast,RAW.config,RAW.vRows,RAW.pRows));window.scrollTo(0,0);}}
+function show(){if(HIST)renderHist();else render(processData(RAW.valid,RAW.forecast,RAW.config,RAW.vRows,RAW.pRows));}
+function setYear(y){HIST=y==='historico';if(!HIST)YEAR=y;try{const u=new URL(location.href);if(y===new Date().getFullYear())u.searchParams.delete('anio');else u.searchParams.set('anio',y);history.replaceState(null,'',u);}catch(e){}
+  if(RAW){SILENT=false;show();window.scrollTo(0,0);}}
 const SHOW_ALERTS=false;   // banners del encabezado
 const SHOW_AUDIT=false;    // panel de Auditoría de Datos (la lógica sigue activa por si se reactiva)
 const NON_OP=['Retiro Socio','Impuestos'];
@@ -184,7 +191,8 @@ const PA={'eugenia':'Eugenia','euge':'Eugenia','peronace':'Eugenia','jesus':'Jes
 // y se ignora si trae la firma automática del bot ("Via Telegram (Axel Álvarez)"), que antes
 // mandaba a Axel toda fila sin nombre reconocido.
 const PL=['Concepto','Subcategoría','Subcategoria'];
-const NOTAS_RUIDO=/via telegram|automatic|import/i;
+const NOTAS_RUIDO=/via telegram|automatic|import|^hist[oó]rico/i;
+const HNOTA=/^hist[oó]rico/i;// marca de las filas cargadas desde las planillas 2022–2025
 // Catálogo oficial de categorías (normalizado: sin acentos, minúsculas)
 const CATALOGO=['software recurrente','high ticket','one shot','consultoria','low ticket','leads on demand','leads high quality','otro ingreso','nomina','retiro socio','suscripciones/herramientas','publicidad','infraestructura','comision','impuestos','freelancers','servicios profesionales','capacitaciones','otro gasto','reembolso de pauta','caja de ganancias'];
 // Variantes que se unifican al mostrar
@@ -215,6 +223,8 @@ function epT(text){if(!text)return null;const l=sa(String(text).toLowerCase());
   const all=eAll(text);return all.length?all[0].p:null;}
 function ep(text){return epT(text);}
 function fp(row){
+  // Filas históricas (2022–2025): la persona viene normalizada en Subcategoría ("Honorarios Nombre", "Retiro Nombre")
+  if(HNOTA.test(String(row['Notas']||''))){const m=String(row['Subcategoría']||row['Subcategoria']||'').match(/^(?:Honorarios|Retiro) (.+)$/);if(m)return m[1].charAt(0).toUpperCase()+m[1].slice(1);}
   for(const c of PL){const p=epT(row[c]);if(p)return p;}
   const nt=row['Notas'];if(nt&&!NOTAS_RUIDO.test(String(nt))){const p=epT(nt);if(p)return p;}
   return null;}
@@ -572,6 +582,10 @@ function processData(rows,forecast,config,ventas,previstos){
   const topCli=Object.entries(cliMrg).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,total])=>({name:dispName(k),total:Math.round(total)}));
   const iBC=Object.entries(iCat).sort((a,b)=>b[1]-a[1]).map(([n,v])=>({name:n,value:Math.round(v),pct:tI>0?((v/tI)*100).toFixed(1):0}));
   const eBC=Object.entries(eCat).sort((a,b)=>b[1]-a[1]).map(([n,v])=>({name:n,value:Math.round(v),pct:tGOp>0?((v/tGOp)*100).toFixed(1):0}));
+  // Años con mucha rotación: se muestran las 9 personas con más costo y el resto agrupado
+  if(YEAR<BASE_YEAR&&Object.keys(payPT).length>10){const top=Object.keys(payPT).sort((a,b)=>payPT[b]-payPT[a]).slice(0,9),g='Resto del equipo';
+    Object.values(payPM).forEach(o=>Object.keys(o).forEach(p=>{if(!top.includes(p)){o[g]=(o[g]||0)+o[p];delete o[p];}}));
+    Object.keys(payPT).forEach(p=>{if(!top.includes(p)){payPT[g]=(payPT[g]||0)+payPT[p];delete payPT[p];}});}
   const payP=Object.keys(payPT).sort((a,b)=>payPT[b]-payPT[a]);
   const witP=Object.keys(witPT).sort((a,b)=>witPT[b]-witPT[a]);
   const payG=Object.values(payPT).reduce((a,b)=>a+b,0);
@@ -656,8 +670,12 @@ function processData(rows,forecast,config,ventas,previstos){
     out.pos.sort((a,b)=>b.w-a.w);out.neg.sort((a,b)=>b.w-a.w);out.pos=out.pos.slice(0,SIG.max);out.neg=out.neg.slice(0,SIG.max);
     return out;})();}catch(e){console.error('Señales',e);}
 
+  let yoy=null;{const ks=Object.keys(G).map(Number).filter(k=>Math.floor(k/12)===YEAR&&k<topeYM&&G[k-12]).sort((a,b)=>a-b);
+    if(ks.length){const f=(l,k)=>l.reduce((s,x)=>s+G[x][k],0),pv=ks.map(k=>k-12),mo=k=>MESES_ORDER[k%12].substring(0,3).toLowerCase();
+      const a={i:f(ks,'i'),gOp:f(ks,'gOp'),rec:f(ks,'rec'),nom:f(ks,'nom')},b={i:f(pv,'i'),gOp:f(pv,'gOp'),rec:f(pv,'rec'),nom:f(pv,'nom')};
+      yoy={a,b,rg:ks.length===1?mo(ks[0]):mo(ks[0])+'–'+mo(ks[ks.length-1]),y:YEAR-1};}}
   return{
-    senales,
+    yoy,senales,
     t:{i:Math.round(tI),rec:Math.round(tRec),nvo:Math.round(tNuevo),gOp:Math.round(tGOp),nom:Math.round(tNom),ret:Math.round(tRet),imp:Math.round(tImp),pOp:Math.round(pOp),rNeto:Math.round(rNeto),retenido:Math.round(retenido),pass:Math.round(tPass),year:YEAR,isCur,curQ:Math.ceil((curIdx+1)/3),margen:tI>0?(pOp/tI*100).toFixed(1):0,rNom:rNom.toFixed(1),rGOp:tI>0?(tGOp/tI*100).toFixed(1):0,mCon:mYTD.length,hastaMes:mYTD[mYTD.length-1]||'',preCorte,curMes,topCli:topCli[0]||{name:'-',total:0},topCliPct:tI>0&&topCli[0]?(topCli[0].total/tI*100).toFixed(1):0,pctRec:tI>0?((tRec/tI)*100).toFixed(1):0},
     mrr:{val:mrrEst,arr:mrrEst*12,meses:mCerr.map(ymLabel)},years:Object.keys(YRS).map(Number).sort((a,b)=>a-b).map(y=>({y,...YRS[y]})),monthly,alerts,proj,forecast,iBC,eBC,topCli,audit,
     pay:{pp:payP,pt:payPT,pm:MESES_ORDER.filter(m=>MM[m]).map(m=>({mes:m.substring(0,3),v:payPM[m]||{}})),g:Math.round(payG)},
@@ -762,7 +780,177 @@ function renderCaja(p){
   return h;
 }
 
+function header(o,ys){const now=new Date();
+  return`<div class="header">
+    <div class="header-left">
+      <img class="logo-img" src="logo.png" alt="TC" onerror="this.style.display='none'">
+      <div><div class="title">Finanzas — Trichter Consulting</div><div class="subtitle">${o.sub}</div></div>
+    </div>
+    <div class="header-right">
+      ${ys.length>1?`<div class="yr"><button class="${o.year==='histórico'?'on':''}" onclick="setYear('historico')">Histórico</button>${ys.map(y=>`<button class="${y===o.year?'on':''}" onclick="setYear(${y})">${y}</button>`).join('')}</div>`:''}
+      <a href="ventas/" class="btn btn-ghost">Pipeline de Ventas →</a>
+      <span class="last-update">${now.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span>
+      <button class="btn btn-accent" onclick="loadDashboard()">↻ Actualizar</button>
+    </div>
+  </div>`;
+}
+// ═══════════════ VISTA HISTÓRICA (Dirección General) ═══════════════
+// Lee el mismo REGISTRO que la vista anual, con las mismas reglas de clasificación, y arma series por
+// mes calendario (año*12+mes) de todos los años. Se abre con el botón "Histórico" o con ?anio=historico.
+const YC={2026:'#b08526',2025:'#3987e5',2024:'#d95926',2023:'#199e70',2022:'#9085e9'};
+const yCol=y=>YC[y]||['#b08526','#3987e5','#d95926','#199e70','#9085e9'][((2026-y)%5+5)%5];
+const HM={i:{t:'Ingresos',f:x=>x.i},p:{t:'Profit operativo',f:x=>x.i-x.gOp},g:{t:'Gastos op.',f:x=>x.gOp,inv:true},rec:{t:'Recurrente',f:x=>x.rec},nom:{t:'Nómina',f:x=>x.nom,inv:true}};
+const HV={metric:'i',a:null,b:null};
+let HD=null;
+// Con dos decimales en millones: a esta escala, un decimal esconde los cambios de un año a otro
+function fmH(n){const v=parseFloat(n)||0,a=Math.abs(v);return a>=1e6?(v<0?'-':'')+'$'+(a/1e6).toFixed(2)+'M':fmt(v);}
+const Z=()=>({i:0,rec:0,gOp:0,nom:0,imp:0,ret:0,pass:0,cat:{},cli:{}});
+function buildHist(rows){
+  const now=new Date(),curYM=now.getFullYear()*12+now.getMonth(),hoy=new Date(now.getFullYear(),now.getMonth(),now.getDate(),23,59,59);
+  const H={},names={};
+  rows.forEach(r=>{
+    const mesRaw=String(r.Mes||'').trim();if(!mesRaw)return;
+    const fd=pDate(r.Fecha),mes=canonMes(mesRaw,fd);if(!mes)return;
+    const mi=MESES_ORDER.indexOf(mes),ym=rowYear(fd,mi)*12+mi;
+    if((fd&&fd>hoy)||ym>curYM)return;
+    const m=pm(r['Monto MXN']),cn=cN(r),cat=String(r['Categoría']||r['Categoria']||'Otro').trim(),h=H[ym]=H[ym]||Z();
+    if(r.Tipo==='Ingreso'){
+      if(PASS_IN.includes(cn)){h.pass+=m;return;}
+      h.i+=m;if(isRec(r))h.rec+=m;
+      const c=r.Cliente&&String(r.Cliente).trim();
+      if(c){const k=canonCli(cliKey(c));h.cli[k]=(h.cli[k]||0)+m;
+        const al=Object.entries(CM).find(([a])=>cliKey(c).includes(a));const n=al?al[1]:c;const o=names[k]=names[k]||{};o[n]=(o[n]||0)+1;}
+    }else if(r.Tipo==='Egreso'){
+      if(cat==='Retiro Socio')h.ret+=m;else if(cat==='Impuestos')h.imp+=m;
+      else{h.gOp+=m;const nf=esNomina(r);if(nf)h.nom+=m;const c=nf?'Nómina':catShowName(cat);h.cat[c]=(h.cat[c]||0)+m;}
+    }
+  });
+  // Pauta que reponen los clientes: se netea contra Publicidad, igual que en la vista anual
+  Object.values(H).forEach(h=>{if(h.pass){h.gOp-=h.pass;h.cat['Publicidad']=(h.cat['Publicidad']||0)-h.pass;}});
+  const yms=Object.keys(H).map(Number).sort((a,b)=>a-b);
+  const closed=yms.filter(k=>k<curYM),years=[...new Set(yms.map(k=>Math.floor(k/12)))];
+  const nom=k=>{const e=Object.entries(names[k]||{}).sort((a,b)=>b[1]-a[1]);return e.length?e[0][0]:k;};
+  return{H,yms,closed,years,curYM,thisY:now.getFullYear(),nom};
+}
+function hSum(ks){const t=Z();ks.forEach(k=>{const h=HD.H[k];if(!h)return;['i','rec','gOp','nom','imp','ret','pass'].forEach(f=>t[f]+=h[f]);
+  Object.entries(h.cat).forEach(([c,v])=>t.cat[c]=(t.cat[c]||0)+v);Object.entries(h.cli).forEach(([c,v])=>t.cli[c]=(t.cli[c]||0)+v);});t.n=ks.filter(k=>HD.H[k]).length;return t;}
+const mAb=k=>MESES_ORDER[k%12].substring(0,3)+' '+String(Math.floor(k/12)).slice(2);
+const pcD=(a,b)=>b>0?(a-b)/b*100:null;
+function dBadge(d,inv,suf){if(d===null||!isFinite(d))return'';const good=inv?d<=0:d>=0;return`<span class="badge ${Math.abs(d)<0.5?'bx':good?'bg':'br'}">${d>=0?'▲ +':'▼ −'}${Math.abs(d).toFixed(Math.abs(d)<10?1:0)}${suf||'%'}</span>`;}
+// Períodos del comparador: "2025" (año), "2025-T3" (trimestre), "2025-08" (mes), "LTM" (últimos 12 meses cerrados)
+function pKeys(p){if(p==='LTM')return HD.closed.slice(-12);if(p==='LTM-1')return HD.closed.slice(-24,-12);
+  let m=p.match(/^(\d{4})-T(\d)$/);if(m)return[0,1,2].map(i=>+m[1]*12+(+m[2]-1)*3+i).filter(k=>HD.H[k]);
+  m=p.match(/^(\d{4})-(\d{2})$/);if(m)return[+m[1]*12+(+m[2])-1].filter(k=>HD.H[k]);
+  m=p.match(/^(\d{4})C$/);if(m){const n=HD.curYM%12;return HD.closed.filter(k=>Math.floor(k/12)===+m[1]&&k%12<n);}
+  return HD.yms.filter(k=>Math.floor(k/12)===+p);}
+function pName(p){if(p==='LTM')return'Últimos 12 meses cerrados';if(p==='LTM-1')return'12 meses anteriores';let m=p.match(/^(\d{4})-T(\d)$/);if(m)return`T${m[2]} ${m[1]}`;m=p.match(/^(\d{4})-(\d{2})$/);if(m)return MESES_ORDER[+m[2]-1]+' '+m[1];
+  m=p.match(/^(\d{4})C$/);if(m)return`Ene–${MESES_ORDER[HD.curYM%12-1].substring(0,3)} ${m[1]}`;return p;}
+function pOpts(sel){const o=(v,t)=>`<option value="${v}"${v===sel?' selected':''}>${t}</option>`,ys=HD.years.slice().reverse(),n=HD.curYM%12;
+  let h=`<optgroup label="Acumulados">${o('LTM',pName('LTM'))}${HD.closed.length>=24?o('LTM-1',pName('LTM-1')):''}${n>0?ys.filter(y=>pKeys(y+'C').length===n).map(y=>o(y+'C',pName(y+'C'))).join(''):''}</optgroup><optgroup label="Años">${ys.map(y=>o(String(y),y+(y===HD.thisY?' (a hoy)':''))).join('')}</optgroup><optgroup label="Trimestres">`;
+  ys.forEach(y=>[4,3,2,1].forEach(q=>{const p=`${y}-T${q}`;if(pKeys(p).length)h+=o(p,pName(p));}));h+='</optgroup><optgroup label="Meses">';
+  HD.yms.slice().reverse().forEach(k=>{const p=`${Math.floor(k/12)}-${String(k%12+1).padStart(2,'0')}`;h+=o(p,pName(p));});return h+'</optgroup>';}
+function cmpTable(){
+  const A=hSum(pKeys(HV.a)),B=hSum(pKeys(HV.b)),na=pName(HV.a),nb=pName(HV.b);
+  const row=(l,a,b,o)=>{o=o||{};const d=o.pts?(a===null||b===null?null:a-b):pcD(a,b);const f=o.f||fmH;return`<tr${o.tot?' class="pnl-tot"':''}><td class="pl">${l}</td><td class="pv">${a===null?'—':f(a)}</td><td class="pv" style="color:var(--text-2)">${b===null?'—':f(b)}</td><td class="pv" style="color:var(--text-2)">${o.pts||a===null||b===null?'':f(a-b)}</td><td class="pv">${dBadge(d,o.inv,o.pts?' pts':'')}</td></tr>`;};
+  const P=x=>x.i-x.gOp,pc=(v,t)=>t.i>0?v/t.i*100:null,f1=v=>v.toFixed(1)+'%',nc=t=>Object.keys(t.cli).length;
+  let h=`<table class="pnl-t"><tr class="pnl-div"><td></td><td class="pv">${na}</td><td class="pv">${nb}</td><td class="pv">Diferencia</td><td class="pv">Cambio</td></tr>`;
+  h+=row('Ingresos',A.i,B.i,{tot:1})+row('Recurrente',A.rec,B.rec)+row('One-shot / nuevos',A.i-A.rec,B.i-B.rec)+row('Gastos operativos',A.gOp,B.gOp,{inv:1,tot:1})+row('Nómina',A.nom,B.nom,{inv:1})+row('Otros gastos operativos',A.gOp-A.nom,B.gOp-B.nom,{inv:1})
+    +row('Profit operativo',P(A),P(B),{tot:1})+row('Margen operativo',pc(P(A),A),pc(P(B),B),{pts:1,f:f1})+row('Impuestos',A.imp,B.imp,{inv:1})+row('Retiros de socios',A.ret,B.ret,{inv:1});
+  if(A.n!==B.n&&A.n&&B.n)h+=`<tr class="pnl-div"><td colspan="5">Promedio por mes (${A.n} vs ${B.n} meses)</td></tr>`+row('Ingresos por mes',A.i/A.n,B.i/B.n)+row('Gastos op. por mes',A.gOp/A.n,B.gOp/B.n,{inv:1})+row('Profit op. por mes',P(A)/A.n,P(B)/B.n);
+  h+=`<tr class="pnl-div"><td colspan="5">Clientes</td></tr>`+row('Clientes que pagaron',nc(A),nc(B),{f:v=>String(v)})+row('Ingreso por cliente y mes',nc(A)?A.i/nc(A)/A.n:null,nc(B)?B.i/nc(B)/B.n:null);
+  h+='</table>';
+  if(A.n!==B.n)h+=`<div class="note" style="color:var(--orange)">Los períodos no tienen la misma cantidad de meses (${A.n} y ${B.n}): para leer crecimiento usá el promedio por mes.</div>`;
+  return h;
+}
+function setCmp(w,v){HV[w]=v;document.getElementById('cmpT').innerHTML=cmpTable();}
+function heatTable(){
+  const M=HM[HV.metric],vals=HD.yms.map(k=>M.f(HD.H[k])),mx=Math.max(...vals.map(Math.abs),1);
+  let h=`<table class="pnl-t heat"><tr class="pnl-div"><td>Año</td>${MESES_ORDER.map(m=>`<td class="pv">${m.substring(0,3)}</td>`).join('')}<td class="pv">Prom. mes</td></tr>`;
+  HD.years.slice().reverse().forEach(y=>{const ks=HD.closed.filter(k=>Math.floor(k/12)===y);
+    h+=`<tr><td class="pl"><b>${y}</b></td>`+MESES_ORDER.map((m,i)=>{const k=y*12+i,x=HD.H[k];if(!x)return'<td class="pv" style="color:var(--text-3)">—</td>';const v=M.f(x),pv=HD.H[k-12]?M.f(HD.H[k-12]):null,d=k<HD.curYM&&pv!==null?pcD(v,pv):null,a=Math.round(Math.abs(v)/mx*70+8).toString(16).padStart(2,'0');
+      return`<td class="pv" style="background:${v<0?'#e04545':'#c59b3f'}${a}" title="${m} ${y}: ${fmH(v)}${d!==null?` · ${d>=0?'+':'−'}${Math.abs(d).toFixed(0)}% contra ${m} ${y-1}`:''}">${Math.round(v/1000)}k${k===HD.curYM?'*':''}</td>`;}).join('')
+      +`<td class="pv" style="color:var(--accent-light)">${ks.length?fmH(ks.reduce((s,k)=>s+M.f(HD.H[k]),0)/ks.length):'—'}</td></tr>`;});
+  return h+'</table>';
+}
+function drawOverlay(){
+  const M=HM[HV.metric],el=document.getElementById('hOver');if(!el)return;const o=Chart.getChart(el);if(o)o.destroy();
+  new Chart(el,{type:'line',data:{labels:MESES_ORDER.map(m=>m.substring(0,3)),datasets:HD.years.slice().reverse().map((y,ix)=>({label:String(y),data:MESES_ORDER.map((_,i)=>{const k=y*12+i;return HD.H[k]&&k<HD.curYM?Math.round(M.f(HD.H[k])):null;}),borderColor:yCol(y),backgroundColor:yCol(y),borderWidth:ix===0?3.5:2,pointRadius:ix===0?4:2.5,pointHoverRadius:6,tension:0.25,spanGaps:false}))},
+    options:{responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{font:{family:"'Poppins'",size:13},boxWidth:12,padding:16}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmH(c.parsed.y)}}},scales:{y:{ticks:{callback:v=>fmH(v)},grid:{color:'#1f1d1a22'}},x:{grid:{display:false}}}}});
+}
+function setMetric(m){HV.metric=m;document.querySelectorAll('#hMet button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));document.getElementById('heatT').innerHTML=heatTable();drawOverlay();}
+function renderHist(){
+  HD=buildHist(RAW.valid);const D=HD,n=D.curYM%12,yT=D.thisY,ys=D.years,rv=ys.slice().reverse();
+  const L=hSum(D.closed.slice(-12)),L1=D.closed.length>=24?hSum(D.closed.slice(-24,-12)):null;
+  const P=x=>x.i-x.gOp,mg=x=>x.i>0?P(x)/x.i*100:null;
+  if(!HV.a){HV.a=n>0?yT+'C':String(yT-1);HV.b=n>0?(yT-1)+'C':String(yT-2);}
+  const Y=ys.map(y=>{const ks=D.closed.filter(k=>Math.floor(k/12)===y),t=hSum(ks);t.y=y;t.ks=ks;return t;}).filter(t=>t.n>0);
+  // Crecimiento anual medido sobre los mismos meses de cada año
+  const yoy=t=>{const ks=t.ks.filter(k=>D.H[k-12]);if(!ks.length)return null;return{d:pcD(hSum(ks).i,hSum(ks.map(k=>k-12)).i),n:ks.length};};
+  const cl=t=>Object.keys(t.cli).filter(k=>t.cli[k]>0);
+  const mrrAt=e=>{const ks=D.closed.filter(k=>k<=e).slice(-3);return ks.length?hSum(ks).rec/ks.length:0;};
+  const uc=D.closed[D.closed.length-1],mrr=mrrAt(uc),mrr1=D.H[uc-12]?mrrAt(uc-12):null;
+  const lc=cl(L).length,lc1=L1?cl(L1).length:null,tI=lc?L.i/lc/12:0,tI1=lc1?L1.i/lc1/12:null;
+  const rLTM=`${mAb(D.closed.slice(-12)[0])} a ${mAb(uc)}`;
+  let h=header({year:'histórico',sub:`Visión histórica ${ys[0]}–${ys[ys.length-1]} · Dirección general`},ys);
+  h+=`<nav class="nav">${[['h-res','Resumen'],['h-anual','Año por año'],['h-mes','Mes a mes'],['h-ltm','Tendencia 12 meses'],['h-cmp','Comparador'],['h-cli','Clientes'],['h-gas','Estructura de gasto'],['h-not','Origen de los datos']].map(([i,t])=>`<a href="#${i}">${t}</a>`).join('')}</nav>`;
+  const k=(l,v,c,d,s)=>`<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-value" style="color:${c};font-size:28px">${v}</div><div class="kpi-sub">${d}</div><div class="note">${s}</div></div>`;
+  const vs=(t,f)=>t===null||t===undefined?'Sin período anterior':'Antes: '+(f||fmH)(t);
+  h+=`<div class="section-title" id="h-res" style="margin-top:10px"><h2>Últimos 12 meses cerrados</h2><span class="badge bx" style="margin-left:4px">${rLTM}</span><div class="line"></div></div><div class="kpi-grid">`
+    +k('Ingresos',fmH(L.i),'var(--green)',L1?dBadge(pcD(L.i,L1.i)):'',vs(L1&&L1.i))
+    +k('Profit operativo',fmH(P(L)),P(L)>=0?'var(--accent)':'var(--red)',L1?dBadge(pcD(P(L),P(L1))):'',vs(L1&&P(L1)))
+    +k('Margen operativo',(mg(L)||0).toFixed(1)+'%','var(--accent-light)',L1?dBadge(mg(L)-mg(L1),false,' pts'):'',vs(L1&&mg(L1),v=>v.toFixed(1)+'%'))
+    +k('Recurrente mensual',fmH(mrr),'var(--accent)',mrr1?dBadge(pcD(mrr,mrr1)):'','Promedio de 3 meses. '+(mrr1?'Hace un año: '+fmH(mrr1):''))
+    +k('Clientes que pagaron',String(lc),'var(--text-1)',lc1?dBadge(pcD(lc,lc1)):'',vs(lc1,v=>String(v)))
+    +k('Ingreso por cliente y mes',fmH(tI),'var(--text-1)',tI1?dBadge(pcD(tI,tI1)):'',vs(tI1))+`</div>`;
+  // Lectura: reglas fijas, sin IA
+  const Q=[],bst=D.closed.reduce((a,b)=>D.H[b].i>D.H[a].i?b:a),Yc=Y[Y.length-1],yo=yoy(Yc);
+  if(yo&&yo.d!==null)Q.push(`En los ${yo.n} meses cerrados de ${Yc.y} los ingresos ${yo.d>=0?'crecieron':'bajaron'} ${Math.abs(yo.d).toFixed(0)}% contra los mismos meses de ${Yc.y-1}.`);
+  Q.push(`El mejor mes en ingresos fue ${MESES_ORDER[bst%12].toLowerCase()} de ${Math.floor(bst/12)}, con ${fmH(D.H[bst].i)}.`);
+  const bY=Y.filter(t=>t.n>=6).reduce((a,b)=>mg(b)>mg(a)?b:a);Q.push(`El año con mejor margen operativo es ${bY.y} (${mg(bY).toFixed(1)}%)${bY.y!==Yc.y?`; ${Yc.y} va en ${mg(Yc).toFixed(1)}%`:''}.`);
+  const nA=Yc.nom/Yc.i*100,Yp=Y[Y.length-2];if(Yp){const nB=Yp.nom/Yp.i*100;Q.push(`La nómina pasó de ${nB.toFixed(0)}% de los ingresos en ${Yp.y} a ${nA.toFixed(0)}% en ${Yc.y}. El target es menos de 50%.`);}
+  const tp=Object.entries(L.cli).sort((a,b)=>b[1]-a[1])[0];if(tp&&tp[1]/L.i>=0.3)Q.push(`${D.nom(tp[0])} aportó el ${(tp[1]/L.i*100).toFixed(0)}% de los ingresos de los últimos 12 meses.`);
+  const neg=D.closed.slice(-12).filter(x=>P(D.H[x])<0).length;Q.push(neg?`${neg} de los últimos 12 meses cerraron con pérdida operativa.`:'Ninguno de los últimos 12 meses cerró con pérdida operativa.');
+  h+=`<div class="chart-card"><div class="sig-h" style="color:var(--accent)">Lectura</div>${Q.map(q=>`<div class="sig" style="border-left-color:var(--accent);margin-bottom:10px"><div class="sig-t" style="font-weight:500">${q}</div></div>`).join('')}</div>`;
+  // Año por año
+  h+=`<div class="section-title" id="h-anual"><h2>Año por año</h2><div class="line"></div></div><div class="chart-card"><div class="chart-sub">Promedio mensual de cada año, para poder comparar años con distinta cantidad de meses. ${yT} usa solo meses cerrados.</div><canvas id="hYear" height="95"></canvas></div>
+  <div class="chart-card"><div class="chart-sub">Tocá un año para abrir su detalle. Crecimiento = ingresos contra los mismos meses del año anterior.</div><table class="pnl-t"><tr class="pnl-div"><td>Año</td><td class="pv">Meses</td><td class="pv">Ingresos</td><td class="pv">Crecimiento</td><td class="pv">Ingreso / mes</td><td class="pv">Gastos op.</td><td class="pv">Profit op.</td><td class="pv">Margen</td><td class="pv">Nómina / Ing.</td><td class="pv">Impuestos</td><td class="pv">Retiros</td></tr>`;
+  Y.slice().reverse().forEach(t=>{const g=yoy(t);h+=`<tr class="yr-row" onclick="setYear(${t.y})"><td class="pl"><b>${t.y}</b>${t.y===yT?'<span class="tag">En curso</span>':''}</td><td class="pv" style="color:var(--text-2)">${t.n}</td><td class="pv" style="color:var(--green)">${fmH(t.i)}</td><td class="pv">${g&&g.d!==null?dBadge(g.d)+(g.n<t.n?`<div class="note" style="margin:2px 0 0">${g.n} meses</div>`:''):'—'}</td><td class="pv">${fmH(t.i/t.n)}</td><td class="pv" style="color:var(--red)">${fmH(t.gOp)}</td><td class="pv" style="color:${P(t)>=0?'var(--accent)':'var(--red)'}">${fmH(P(t))}</td><td class="pv" style="color:var(--text-2)">${mg(t).toFixed(1)}%</td><td class="pv" style="color:var(--text-2)">${(t.nom/t.i*100).toFixed(0)}%</td><td class="pv" style="color:var(--orange)">${fmH(t.imp)}</td><td class="pv" style="color:var(--purple)">${fmH(t.ret)}</td></tr>`;});
+  h+=`</table></div>`;
+  // Mes a mes
+  h+=`<div class="section-title" id="h-mes"><h2>Mes a mes, todos los años</h2><div class="line"></div></div><div class="chart-card"><div class="yr" id="hMet" style="width:max-content;margin-bottom:16px">${Object.entries(HM).map(([a,m])=>`<button data-m="${a}" class="${a===HV.metric?'on':''}" onclick="setMetric('${a}')">${m.t}</button>`).join('')}</div><canvas id="hOver" height="110"></canvas><div id="heatT" style="margin-top:20px;overflow-x:auto">${heatTable()}</div><div class="note">Miles de MXN. Color más intenso = monto más alto; rojo = negativo. Pasá el cursor por un mes para ver el cambio contra el año anterior. ${D.H[D.curYM]?'* Mes en curso, sin cerrar: no entra en el gráfico ni en el promedio.':''}</div></div>`;
+  // LTM
+  h+=`<div class="section-title" id="h-ltm"><h2>Tendencia de 12 meses</h2><div class="line"></div></div><div class="chart-card"><div class="chart-sub">Cada punto suma los 12 meses anteriores. Elimina la estacionalidad y los cobros que caen en otro mes: si la línea sube, el negocio crece.</div><canvas id="hLtm" height="100"></canvas></div>`;
+  // Comparador
+  h+=`<div class="section-title" id="h-cmp"><h2>Comparador de períodos</h2><div class="line"></div></div><div class="chart-card"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px"><select class="sel" aria-label="Período a analizar" onchange="setCmp('a',this.value)">${pOpts(HV.a)}</select><span style="color:var(--text-3)">contra</span><select class="sel" aria-label="Período de referencia" onchange="setCmp('b',this.value)">${pOpts(HV.b)}</select></div><div id="cmpT" style="overflow-x:auto">${cmpTable()}</div></div>`;
+  // Clientes
+  h+=`<div class="section-title" id="h-cli"><h2>Clientes</h2><div class="line"></div></div><div class="two-col"><div class="chart-card"><div class="chart-sub">Clientes con al menos un pago en el año. Nuevos = primer pago en la historia.</div><table class="pnl-t"><tr class="pnl-div"><td>Año</td><td class="pv">Activos</td><td class="pv">Nuevos</td><td class="pv">Siguen del año ant.</td><td class="pv">Mayor cliente</td></tr>`;
+  const all=ys.map(y=>{const t=hSum(D.yms.filter(x=>Math.floor(x/12)===y));t.y=y;return t;}),seen=new Set();
+  const cr=all.map((t,ix)=>{const c=cl(t),nw=c.filter(x=>!seen.has(x)).length,pr=ix?cl(all[ix-1]):[],kp=pr.filter(x=>t.cli[x]>0).length;c.forEach(x=>seen.add(x));const top=Object.entries(t.cli).sort((a,b)=>b[1]-a[1])[0];return{t,c:c.length,nw,kp,pr:pr.length,top};});
+  cr.slice().reverse().forEach(x=>{h+=`<tr><td class="pl"><b>${x.t.y}</b></td><td class="pv">${x.c}</td><td class="pv">${x.pr?x.nw:'—'}</td><td class="pv">${x.pr?`${x.kp} de ${x.pr} <span style="color:var(--text-2)">(${(x.kp/x.pr*100).toFixed(0)}%)</span>`:'—'}</td><td class="pv" style="white-space:normal">${x.top?`${D.nom(x.top[0])} <span style="color:var(--text-2)">${(x.top[1]/x.t.i*100).toFixed(0)}%</span>`:'—'}</td></tr>`;});
+  const tot={};all.forEach(t=>Object.entries(t.cli).forEach(([c,v])=>tot[c]=(tot[c]||0)+v));
+  h+=`</table></div><div class="chart-card"><div class="chart-sub">Los 10 clientes que más facturaron en la historia</div><table class="pnl-t"><tr class="pnl-div"><td>Cliente</td>${ys.map(y=>`<td class="pv">${y}</td>`).join('')}<td class="pv">Total</td></tr>`;
+  Object.entries(tot).sort((a,b)=>b[1]-a[1]).slice(0,10).forEach(([c,v])=>{h+=`<tr><td class="pl">${D.nom(c)}</td>${all.map(t=>`<td class="pv" style="color:var(--text-2);font-weight:500">${t.cli[c]?Math.round(t.cli[c]/1000)+'k':'—'}</td>`).join('')}<td class="pv" style="color:var(--accent-light)">${fmH(v)}</td></tr>`;});
+  h+=`</table></div></div>`;
+  // Gasto
+  const cats={};Y.forEach(t=>Object.entries(t.cat).forEach(([c,v])=>cats[c]=(cats[c]||0)+v));
+  h+=`<div class="section-title" id="h-gas"><h2>Estructura de gasto</h2><div class="line"></div></div><div class="chart-card"><div class="chart-sub">Cuánto de cada peso que ingresa se va en cada concepto (% de los ingresos del año)</div><table class="pnl-t"><tr class="pnl-div"><td>Concepto</td>${Y.map(t=>`<td class="pv">${t.y}</td>`).join('')}</tr>`;
+  Object.entries(cats).sort((a,b)=>b[1]-a[1]).filter(([,v])=>v>0).forEach(([c])=>{h+=`<tr><td class="pl">${c}</td>${Y.map(t=>{const v=(t.cat[c]||0)/t.i*100;return`<td class="pv" style="color:var(--text-2)">${t.cat[c]?v.toFixed(1)+'%':'—'}</td>`;}).join('')}</tr>`;});
+  h+=`<tr class="pnl-tot"><td class="pl">Total gastos operativos</td>${Y.map(t=>`<td class="pv">${(t.gOp/t.i*100).toFixed(1)}%</td>`).join('')}</tr></table></div>`;
+  h+=`<div class="section-title" id="h-not"><h2>Origen de los datos</h2><div class="line"></div></div><div class="chart-card"><div class="note" style="margin:0">2022 empieza en julio. De julio 2022 a febrero 2023 las planillas estaban en USD: se pasaron a MXN a 20.12 (2022), 18.96 (enero 2023) y 18.00 (febrero 2023).<br>2022 a 2024 tienen un total por concepto y por mes; 2025 y 2026, movimiento por movimiento. La división entre recurrente y one-shot anterior a 2026 se reconstruyó a partir del nombre de cada cobro.<br>Los aportes de socios y su devolución no cuentan como ingreso ni como gasto. Diciembre 2025 tiene pocos cobros cargados en la planilla original: puede estar incompleto.</div></div>
+  <div class="footer"><p>Trichter Consulting · Histórico financiero ${ys[0]}–${ys[ys.length-1]} · Datos desde Google Sheets</p></div>`;
+  if(window.Chart&&Chart.instances)Object.values(Chart.instances).forEach(c=>c.destroy());
+  document.title='Histórico — Trichter Consulting';document.getElementById('app').innerHTML=h;
+  Chart.defaults.color='#a39a87';Chart.defaults.borderColor='#1f1d1a33';Chart.defaults.font.family="'JetBrains Mono',monospace";Chart.defaults.font.size=12;Chart.defaults.animation.duration=SILENT?0:600;
+  const leg={labels:{font:{family:"'Poppins'",size:13},boxWidth:12,padding:16}},tip={callbacks:{label:c=>c.dataset.label+': '+fmH(c.parsed.y)}},sc={y:{ticks:{callback:v=>fmH(v)},grid:{color:'#1f1d1a22'}},x:{grid:{display:false}}};
+  new Chart(document.getElementById('hYear'),{type:'bar',data:{labels:Y.map(t=>t.y+(t.n<12?` (${t.n} meses)`:'')),datasets:[['Ingresos / mes','#3dbb7d',t=>t.i/t.n],['Gastos op. / mes','#e04545',t=>t.gOp/t.n],['Profit op. / mes','#c59b3f',t=>P(t)/t.n]].map(([l,c,f])=>({label:l,data:Y.map(t=>Math.round(f(t))),backgroundColor:c,borderRadius:4,barPercentage:0.85,categoryPercentage:0.7}))},options:{responsive:true,plugins:{legend:leg,tooltip:tip},scales:sc}});
+  drawOverlay();
+  const lk=D.closed.slice(11);
+  new Chart(document.getElementById('hLtm'),{type:'line',data:{labels:lk.map(mAb),datasets:[['Ingresos 12 meses','#3dbb7d',x=>x.i],['Gastos op. 12 meses','#e04545',x=>x.gOp],['Profit op. 12 meses','#c59b3f',P]].map(([l,c,f])=>({label:l,data:lk.map((x,ix)=>Math.round(f(hSum(D.closed.slice(ix,ix+12))))),borderColor:c,backgroundColor:c,borderWidth:2.5,pointRadius:0,pointHoverRadius:5,tension:0.2}))},options:{responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:leg,tooltip:tip},scales:sc}});
+}
+
 function render(data){
+  // Cambio contra los mismos meses del año anterior
+  const yb=(k,inv)=>{const q=data.yoy;if(!q)return'';const f=k==='p'?x=>x.i-x.gOp:x=>x[k],b=f(q.b);return b>0?`<div class="note" style="margin-top:10px">${dBadge(pcD(f(q.a),b),inv)} ${q.rg} contra ${q.rg} ${q.y}</div>`:'';};
   const d=data.t;const now=new Date();
   const rN=parseFloat(d.rNom);
   const nCol=rN>65?'var(--red)':rN>50?'var(--orange)':'var(--green)';
@@ -771,18 +959,7 @@ function render(data){
   const pCol=d.pOp>=0?'var(--accent)':'var(--red)';
   const ntCol=d.rNeto>=0?'var(--accent-light)':'var(--red)';
 
-  let h=`<div class="header">
-    <div class="header-left">
-      <img class="logo-img" src="logo.png" alt="TC" onerror="this.style.display='none'">
-      <div><div class="title">Finanzas — Trichter Consulting</div><div class="subtitle">Dashboard operativo ${d.year} · ${d.isCur?'Tiempo real':'Año cerrado'}</div></div>
-    </div>
-    <div class="header-right">
-      ${data.years.length>1?`<div class="yr">${data.years.map(y=>`<button class="${y.y===d.year?'on':''}" onclick="setYear(${y.y})">${y.y}</button>`).join('')}</div>`:''}
-      <a href="ventas/" class="btn btn-ghost">Pipeline de Ventas →</a>
-      <span class="last-update">${now.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span>
-      <button class="btn btn-accent" onclick="loadDashboard()">↻ Actualizar</button>
-    </div>
-  </div>`;
+  let h=header({year:d.year,sub:`Dashboard operativo ${d.year} · ${d.isCur?'Tiempo real':'Año cerrado'}`},data.years.map(y=>y.y));
 
   document.title=`Finanzas — Trichter Consulting ${d.year}`;
   const T=d.isCur?'YTD':d.year;// etiqueta de los acumulados: año en curso = YTD, año cerrado = el año
@@ -792,9 +969,9 @@ function render(data){
 
   // KPIs principales
   h+=`<div class="kpi-grid">
-    <div class="kpi kpi-g"><div class="kpi-label">Ingresos ${T}</div><div class="kpi-value" style="color:var(--green)">${fmt(d.i)}</div><div class="kpi-sub">${fu(d.i/USD_RATE)} · ${d.hastaMes?'hasta '+d.hastaMes:d.curMes+' suma desde el día '+CUTOFF_DAY}</div></div>
-    <div class="kpi kpi-r"><div class="kpi-label">Gastos Operativos ${T}</div><div class="kpi-value" style="color:var(--red)">${fmt(d.gOp)}</div><div class="kpi-sub"><span class="badge ${parseFloat(d.rGOp)<60?'ba':'br'}">${d.rGOp}% ingresos</span></div></div>
-    <div class="kpi kpi-a"><div class="kpi-label">Profit Operativo ${T}</div><div class="kpi-value" style="color:${pCol}">${fmt(d.pOp)}</div><div class="kpi-sub"><span class="badge ${d.pOp>=0?'bg':'br'}">Margen ${d.margen}%</span></div></div>
+    <div class="kpi kpi-g"><div class="kpi-label">Ingresos ${T}</div><div class="kpi-value" style="color:var(--green)">${fmt(d.i)}</div><div class="kpi-sub">${fu(d.i/USD_RATE)} · ${d.hastaMes?'hasta '+d.hastaMes:d.curMes+' suma desde el día '+CUTOFF_DAY}</div>${yb('i')}</div>
+    <div class="kpi kpi-r"><div class="kpi-label">Gastos Operativos ${T}</div><div class="kpi-value" style="color:var(--red)">${fmt(d.gOp)}</div><div class="kpi-sub"><span class="badge ${parseFloat(d.rGOp)<60?'ba':'br'}">${d.rGOp}% ingresos</span></div>${yb('gOp',true)}</div>
+    <div class="kpi kpi-a"><div class="kpi-label">Profit Operativo ${T}</div><div class="kpi-value" style="color:${pCol}">${fmt(d.pOp)}</div><div class="kpi-sub"><span class="badge ${d.pOp>=0?'bg':'br'}">Margen ${d.margen}%</span></div>${yb('p')}</div>
     <div class="kpi kpi-a"><div class="kpi-label">Resultado Neto ${T}</div><div class="kpi-value" style="color:${ntCol}">${fmt(d.rNeto)}</div><div class="kpi-sub">Retenido del año: <span style="color:${d.retenido>=0?'var(--green)':'var(--red)'};font-family:'JetBrains Mono',monospace">${fmt(d.retenido)}</span></div></div>
   </div>`;
 
@@ -810,7 +987,7 @@ function render(data){
       <div class="kpi-label">Recurrente ${T}</div>
       <div class="kpi-value" style="color:var(--accent-light);font-size:26px">${fmt(d.rec)}</div>
       <div class="kpi-sub" style="margin-top:6px"><span class="badge bx">${d.pctRec}% del total</span></div>
-      <div class="note">Software + mensualidades garantizadas</div>
+      <div class="note">Software + mensualidades garantizadas</div>${yb('rec')}
     </div>
     <div class="mrr-card">
       <div class="kpi-label">One-Shot / Nuevos ${T}</div>
@@ -1003,7 +1180,7 @@ async function loadDashboard(silent){
     const forecast={};
     fRows.forEach(r=>{const mes=canonMes(r.Mes,null);const c=(r.Concepto||'').trim();if(!mes)return;const fy=parseInt(r['Año']||r['Ano']||'',10)||BASE_YEAR;const F=forecast[fy]=forecast[fy]||{};if(!F[mes])F[mes]={};const p=typeof r.Proyectado==='number'?r.Proyectado:pm(r.Proyectado);if(c==='Total Ingresos')F[mes].ingProyectado=p;if(c==='Total Gastos')F[mes].gastoProyectado=p;});
     RAW={valid,forecast,config,vRows,pRows};
-    render(processData(valid,forecast,config,vRows,pRows));
+    show();
     if(silent)window.scrollTo(0,y0);
   }catch(err){if(silent)return;document.getElementById('app').innerHTML=`<div class="loading"><p style="color:var(--red);font-size:16px;margin-bottom:12px">Error cargando datos</p><p style="color:var(--text-2);font-size:13px">${err.message}</p><button class="btn btn-accent" style="margin-top:20px" onclick="loadDashboard()">Reintentar</button></div>`;}
 }
