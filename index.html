@@ -126,12 +126,27 @@
     .sel{background:var(--bg);color:var(--text-1);border:1px solid var(--border2);border-radius:8px;padding:9px 12px;font:500 13px 'Poppins',sans-serif;min-width:200px;}
     .sel:focus{outline:none;border-color:var(--accent);}
     .heat td{padding:9px 7px;font-size:12.5px;border:2px solid var(--card);}
+    #iaP{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);background:var(--card);border-left:1px solid var(--border2);z-index:50;display:flex;flex-direction:column;visibility:hidden;transform:translateX(100%);transition:transform .2s,visibility .2s;}
+    #iaP.on{visibility:visible;transform:none;box-shadow:-20px 0 60px #000a;}
+    #iaB{flex:1;min-height:0;display:flex;flex-direction:column;}
+    .ia-h{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border2);font-size:16px;color:var(--accent);}
+    .ia-x{background:none;border:0;color:var(--text-2);font:500 13px 'Poppins',sans-serif;cursor:pointer;padding:6px 8px;}.ia-x:hover{color:var(--accent);}
+    .ia-in{padding:24px 20px;}.ia-in label{display:block;}
+    .ia-l{flex:1;overflow-y:auto;padding:18px 20px;position:relative;}
+    .ia-f{display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--border2);align-items:flex-end;}.ia-f textarea{flex:1;min-width:0;resize:none;}.ia-f button:disabled{opacity:.5;cursor:default;}
+    .ia-s{display:block;text-align:left;background:transparent;border:1px solid var(--border2);border-radius:10px;color:var(--text-1);font:500 13px 'Poppins',sans-serif;padding:10px 14px;margin-bottom:8px;cursor:pointer;}.ia-s:hover{border-color:var(--accent);color:var(--accent);}
+    .ia-u{background:var(--accent-dim);border:1px solid #c59b3f38;border-radius:12px;padding:10px 14px;margin:14px 0 14px 40px;white-space:pre-wrap;}
+    .ia-a{line-height:1.6;margin-bottom:10px;}.ia-a p{margin-bottom:10px;}.ia-a h4{font-size:14.5px;color:var(--accent-light);margin:16px 0 6px;}.ia-a ul,.ia-a ol{margin:0 0 10px 20px;}.ia-a li{margin-bottom:5px;}
+    .ia-a table{border-collapse:collapse;font-size:12.5px;margin:4px 0 12px;}.ia-a td,.ia-a th{padding:6px 9px;border-bottom:1px solid var(--border2);text-align:left;}.ia-a th{color:var(--text-2);font-weight:600;}
+    .ia-e{color:#f08080;border:1px solid #e0454540;border-radius:10px;padding:12px 14px;margin-bottom:12px;}
+    @media(prefers-reduced-motion:reduce){#iaP{transition:none;}}
     @media(max-width:1180px){.eq{grid-template-columns:1fr 1fr;}.eq-op{display:none;}.eq-res{grid-column:1/-1;}}
     @media(max-width:640px){body{padding:0 14px 60px;}.pnl-t td{padding:9px 6px;font-size:12.5px;}.pl{font-size:13px;}.pv{font-size:12.5px;}.chart-card{padding:16px;}.kpi-value{font-size:26px;}.title{font-size:20px;}.two-col{grid-template-columns:1fr;}}
   </style>
 </head>
 <body>
 <div id="app"><div class="loading"><div class="spinner"></div><p>Cargando datos...</p></div></div>
+<aside id="iaP" role="dialog" aria-label="Analista IA"><div class="ia-h"><b>Analista IA</b><span><button class="ia-x" onclick="iaNueva()">Nueva conversación</button><button class="ia-x" onclick="iaAbrir(false)" aria-label="Cerrar">✕</button></span></div><div id="iaB"></div></aside>
 <script>
 const SPREADSHEET_ID='1wI5pQfW_rGrwoH56DpdBaiIavHNSdNgwreOCIsJyTWs';
 const SHEET_NAME='REGISTRO';
@@ -277,7 +292,7 @@ function pareceRetiro(r){
   const t=sa(String(r.Concepto||'')+' '+String(r['Subcategoría']||r['Subcategoria']||'')).toLowerCase();
   return RET_KEYS.some(k=>t.includes(k));}
 
-function parseGviz(text){const s=text.indexOf('{'),e=text.lastIndexOf('}');if(s===-1||e===-1)return[];const d=JSON.parse(text.substring(s,e+1));if(!d.table||!d.table.cols||!d.table.rows)return[];const h=d.table.cols.map(c=>(c.label||c.id||'').trim());return d.table.rows.map(row=>{const o={};row.c.forEach((c,i)=>{if(!h[i])return;if(c===null){o[h[i]]='';return;}o[h[i]]=(c.v===null||c.v===undefined)?(c.f||''):typeof c.v==='number'?c.v:String(c.v);});return o;});}
+function parseGviz(text){const s=text.indexOf('{'),e=text.lastIndexOf('}');if(s===-1||e===-1)return[];const d=JSON.parse(text.substring(s,e+1));if(!d.table||!d.table.cols||!d.table.rows)return[];const h=d.table.cols.map(c=>(c.label||c.id||'').trim());return d.table.rows.map(row=>{const o={};row.c.forEach((c,i)=>{if(!h[i])return;if(c===null){o[h[i]]='';return;}o[h[i]]=(c.v===null||c.v===undefined)?(c.f||''):typeof c.v==='number'?c.v:String(c.v).replace(/</g,'‹');});return o;});}
 async function fetchSheet(sh,range){const url=`https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?sheet=${encodeURIComponent(sh)}`+(range?`&range=${range}&headers=1`:'');const r=await fetch(url);return parseGviz(await r.text());}
 
 // Panel de calidad de datos: hace visibles los errores que antes se absorbían en silencio.
@@ -790,7 +805,8 @@ function header(o,ys){const now=new Date();
       ${ys.length>1?`<div class="yr"><button class="${o.year==='histórico'?'on':''}" onclick="setYear('historico')">Histórico</button>${ys.map(y=>`<button class="${y===o.year?'on':''}" onclick="setYear(${y})">${y}</button>`).join('')}</div>`:''}
       <a href="ventas/" class="btn btn-ghost">Pipeline de Ventas →</a>
       <span class="last-update">${now.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span>
-      <button class="btn btn-accent" onclick="loadDashboard()">↻ Actualizar</button>
+      <button class="btn btn-ghost" onclick="loadDashboard()">↻ Actualizar</button>
+      <button class="btn btn-accent" onclick="iaAbrir(true)">Preguntar a la IA</button>
     </div>
   </div>`;
 }
@@ -804,7 +820,7 @@ const HV={metric:'i',a:null,b:null};
 let HD=null;
 // Con dos decimales en millones: a esta escala, un decimal esconde los cambios de un año a otro
 function fmH(n){const v=parseFloat(n)||0,a=Math.abs(v);return a>=1e6?(v<0?'-':'')+'$'+(a/1e6).toFixed(2)+'M':fmt(v);}
-const Z=()=>({i:0,rec:0,gOp:0,nom:0,imp:0,ret:0,pass:0,cat:{},cli:{}});
+const Z=()=>({i:0,rec:0,gOp:0,nom:0,imp:0,ret:0,pass:0,adq:0,cat:{},cli:{},cliRec:{},per:{}});
 function buildHist(rows){
   const now=new Date(),curYM=now.getFullYear()*12+now.getMonth(),hoy=new Date(now.getFullYear(),now.getMonth(),now.getDate(),23,59,59);
   const H={},names={};
@@ -818,11 +834,13 @@ function buildHist(rows){
       if(PASS_IN.includes(cn)){h.pass+=m;return;}
       h.i+=m;if(isRec(r))h.rec+=m;
       const c=r.Cliente&&String(r.Cliente).trim();
-      if(c){const k=canonCli(cliKey(c));h.cli[k]=(h.cli[k]||0)+m;
+      if(c){const k=canonCli(cliKey(c));h.cli[k]=(h.cli[k]||0)+m;if(isRec(r))h.cliRec[k]=(h.cliRec[k]||0)+m;
         const al=Object.entries(CM).find(([a])=>cliKey(c).includes(a));const n=al?al[1]:c;const o=names[k]=names[k]||{};o[n]=(o[n]||0)+1;}
     }else if(r.Tipo==='Egreso'){
       if(cat==='Retiro Socio')h.ret+=m;else if(cat==='Impuestos')h.imp+=m;
-      else{h.gOp+=m;const nf=esNomina(r);if(nf)h.nom+=m;const c=nf?'Nómina':catShowName(cat);h.cat[c]=(h.cat[c]||0)+m;}
+      else{h.gOp+=m;const nf=esNomina(r);if(nf){h.nom+=m;const p=fp(r)||'Sin identificar';h.per[p]=(h.per[p]||0)+m;}
+        if((cn==='publicidad'&&/^(google ads|trichter.*)?$/i.test(String(r.Cliente||'').trim())&&!/de clientes/i.test(sN(r)))||(cn==='comision'&&!/bancaria/.test(sN(r))))h.adq+=m;
+        const c=nf?'Nómina':catShowName(cat);h.cat[c]=(h.cat[c]||0)+m;}
     }
   });
   // Pauta que reponen los clientes: se netea contra Publicidad, igual que en la vista anual
@@ -878,6 +896,77 @@ function drawOverlay(){
     options:{responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{font:{family:"'Poppins'",size:13},boxWidth:12,padding:16}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fmH(c.parsed.y)}}},scales:{y:{ticks:{callback:v=>fmH(v)},grid:{color:'#1f1d1a22'}},x:{grid:{display:false}}}}});
 }
 function setMetric(m){HV.metric=m;document.querySelectorAll('#hMet button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));document.getElementById('heatT').innerHTML=heatTable();drawOverlay();}
+
+// ═══════════════ VALOR DEL CLIENTE Y RESISTENCIA DEL NEGOCIO ═══════════════
+// Cliente activo: pagó en alguno de los últimos 3 meses cerrados (o en el mes en curso) y no tiene "Baja de cliente" en INGRESOS_PREVISTOS.
+// Baja: el mes siguiente a su último pago. Rotación y vida solo cuentan clientes con algún cobro recurrente (no proyectos únicos).
+const CLI_GRACIA=3;
+let HCLI='act';
+const medN=a=>{const x=[...a].sort((p,q)=>p-q),n=x.length;return n?(n%2?x[(n-1)/2]:(x[n/2-1]+x[n/2])/2):0;};
+function valorCli(){
+  const D=HD,uc=D.closed[D.closed.length-1],C={};
+  D.yms.forEach(k=>Object.entries(D.H[k].cli).forEach(([c,v])=>{if(!(v>0))return;const o=C[c]=C[c]||{k:c,ms:[],tot:0,rec:false,by:{}};o.ms.push(k);o.tot+=v;o.by[k]=v;if(D.H[k].cliRec[c]>0)o.rec=true;}));
+  const baja={};((RAW&&RAW.pRows)||[]).forEach(p=>{if(!/^baja/i.test(String(p.Concepto||'').trim()))return;const i=MESES_ORDER.indexOf(canonMes(p['Mes inicio'],null)),cl=String(p.Cliente||'').trim();
+    if(cl&&i>=0)baja[canonCli(cliKey(cl))]=(parseInt(p['Año']||p['Ano']||'',10)||D.thisY)*12+i;});
+  const L=Object.values(C);L.forEach(o=>{o.ini=o.ms[0];o.fin=o.ms[o.ms.length-1];o.act=o.fin>uc-CLI_GRACIA&&!(baja[o.k]!==undefined&&baja[o.k]<=D.curYM);o.vida=o.fin-o.ini+1;o.mes=o.tot/o.ms.length;o.n=D.nom(o.k);o.salida=o.act?null:o.fin+1;});
+  // Rotación mensual en una ventana: clientes que se fueron / clientes que había al empezar cada mes
+  const rot=ks=>{let base=0,out=0;ks.forEach(t=>L.forEach(o=>{if(!o.rec||o.ini>=t)return;if(o.salida===null||o.salida>=t){base++;if(o.salida===t)out++;}}));return{base,out,r:base?out/base:null};};
+  const l12=D.closed.slice(-12),p12=D.closed.slice(-24,-12),r12=rot(l12),r24=rot(D.closed.slice(-24));
+  const sumK=(o,ks)=>ks.reduce((s,k)=>s+(o.by[k]||0),0);
+  const mesesCli=ks=>L.reduce((s,o)=>s+ks.filter(k=>o.by[k]>0).length,0);
+  const arpa=ks=>{const n=mesesCli(ks);return n?L.reduce((s,o)=>s+sumK(o,ks),0)/n:0;};
+  const act=L.filter(o=>o.act),tick=act.map(o=>{const ks=l12.filter(k=>o.by[k]>0);return ks.length?sumK(o,ks)/ks.length:o.mes;});
+  const perd=L.filter(o=>!o.act&&o.rec);
+  const pre=L.filter(o=>sumK(o,p12)>0),preT=pre.reduce((s,o)=>s+sumK(o,p12),0),nrr=preT>0?pre.reduce((s,o)=>s+sumK(o,l12),0)/preT*100:null;
+  // Retención bruta: lo que cada cliente dejó de pagar, sin contar lo que otros aumentaron
+  const grr=preT>0?pre.reduce((s,o)=>s+Math.min(sumK(o,p12),sumK(o,l12)),0)/preT*100:null;
+  // CAC: pauta propia + comisiones de venta / clientes nuevos. No incluye sueldos ni tiempo de venta.
+  const coh=D.years.map(y=>{const g=L.filter(o=>Math.floor(o.ini/12)===y),ks=D.yms.filter(k=>Math.floor(k/12)===y),ad=ks.reduce((s,k)=>s+D.H[k].adq,0);
+    const a=arpa(ks),ing=ks.reduce((t,k)=>t+D.H[k].i,0),cac=g.length&&ad>=ing*0.01?ad/g.length:null,ltv=g.length?g.reduce((s,o)=>s+o.tot,0)/g.length:0;
+    const obs=(m)=>{const e=g.filter(o=>o.ini+m<=uc);return e.length?e.filter(o=>o.fin>=o.ini+m).length/e.length*100:null;};
+    return{y,n:g.length,act:g.filter(o=>o.act).length,ltv,med:medN(g.map(o=>o.tot)),vida:g.length?g.reduce((s,o)=>s+o.vida,0)/g.length:0,r6:obs(6),r12:obs(12),arpa:a,adq:ad,cac,ratio:cac>0?ltv/cac:null};});
+  const lt=hSum(l12),op=lt.i>0?(lt.i-lt.gOp)/lt.i:0,a12=arpa(l12);
+  return{L,act,perd,r12,r24,nrr,grr,coh,a12,aPrev:p12.length===12?arpa(p12):null,tickMed:medN(tick),vidaPerd:perd.length?perd.reduce((s,o)=>s+o.vida,0)/perd.length:0,
+    ltvHist:L.reduce((s,o)=>s+o.tot,0)/L.length,ltvMed:medN(L.map(o=>o.tot)),
+    vidaEsp:r24.r>0?1/r24.r:null,ltvProy:r24.r>0?medN(tick)/r24.r:null,op,lt,uc,l12};
+}
+function cliTable(){
+  const V=HD.V,L=V.L.filter(o=>HCLI==='act'?o.act:HCLI==='per'?!o.act:true).sort((a,b)=>b.tot-a.tot),mx=HCLI==='todos'?L.length:20;
+  let h=`<table class="pnl-t"><tr class="pnl-div"><td>Cliente</td><td class="pv">Desde</td><td class="pv">Último pago</td><td class="pv">Meses con pago</td><td class="pv">Valor por mes</td><td class="pv">Valor total (LTV)</td></tr>`;
+  L.slice(0,mx).forEach(o=>{h+=`<tr><td class="pl">${o.n}${o.act?'<span class="tag" style="color:var(--green);border-color:#3dbb7d50">Activo</span>':''}</td><td class="pv" style="color:var(--text-2)">${mAb(o.ini)}</td><td class="pv" style="color:var(--text-2)">${mAb(o.fin)}</td><td class="pv" style="color:var(--text-2)">${o.ms.length}</td><td class="pv">${fmH(o.mes)}</td><td class="pv" style="color:var(--accent-light)">${fmH(o.tot)}</td></tr>`;});
+  return h+`</table>${L.length>mx?`<div class="note">Se muestran los ${mx} de mayor valor, de ${L.length}.</div>`:''}`;
+}
+function setCli(v){HCLI=v;document.querySelectorAll('#hCliF button').forEach(b=>b.classList.toggle('on',b.dataset.m===v));document.getElementById('cliT').innerHTML=cliTable();}
+function renderValor(k){
+  const V=HD.V=valorCli(),D=HD,f1=v=>v===null?'—':v.toFixed(0)+'%',yr=D.thisY;
+  let h=`<div class="section-title" id="h-val"><h2>Valor del cliente</h2><div class="line"></div></div><div class="kpi-grid">`
+   +k('Valor promedio por cliente y mes',fmH(V.a12),'var(--accent)',V.aPrev?dBadge(pcD(V.a12,V.aPrev)):'',`Últimos 12 meses. El cliente activo típico (mediana) paga ${fmH(V.tickMed)}`)
+   +k('LTV histórico',fmH(V.ltvHist),'var(--accent-light)','',`Promedio facturado por cada uno de los ${V.L.length} clientes. Mediana: ${fmH(V.ltvMed)}`)
+   +k('LTV proyectado',V.ltvProy?fmH(V.ltvProy):'—','var(--accent)','',V.vidaEsp?`${fmH(V.tickMed)} por mes × ${V.vidaEsp.toFixed(0)} meses de vida esperada`:'Sin bajas en 24 meses para estimarlo')
+   +k('Rotación mensual',V.r24.r!==null?(V.r24.r*100).toFixed(1)+'%':'—',V.r24.r>0.05?'var(--red)':'var(--orange)','',`${V.r24.out} bajas en 24 meses. En los últimos 12: ${V.r12.out}`)
+   +k('Retención de ingresos',V.nrr!==null?f1(V.nrr):'—',V.nrr>=100?'var(--green)':'var(--red)','',`De cada $100 que pagaban los clientes hace un año, hoy pagan $${V.nrr!==null?V.nrr.toFixed(0):'—'}. Meta: más de $100`)
+   +k('Vida de los clientes que se fueron',V.vidaPerd.toFixed(0)+' meses','var(--text-1)','',`${V.perd.length} clientes desde ${mAb(D.yms[0])}`)+`</div>`;
+  h+=`<div class="chart-card"><div class="chart-sub">Por año de llegada: cuánto dejó cada camada de clientes y cuánto costó conseguirla. CAC = pauta propia + comisiones de venta, entre clientes nuevos; no incluye el tiempo de quien vende.</div><table class="pnl-t"><tr class="pnl-div"><td>Llegaron en</td><td class="pv">Clientes nuevos</td><td class="pv">Siguen activos</td><td class="pv">LTV promedio</td><td class="pv">LTV mediana</td><td class="pv">Siguen a 6 meses</td><td class="pv">Siguen a 12 meses</td><td class="pv">CAC</td><td class="pv">LTV / CAC</td></tr>`;
+  V.coh.slice().reverse().forEach(c=>{h+=`<tr><td class="pl"><b>${c.y}</b>${c.y===yr?'<span class="tag">Sigue sumando</span>':''}</td><td class="pv">${c.n}</td><td class="pv">${c.act}</td><td class="pv" style="color:var(--accent-light)">${fmH(c.ltv)}</td><td class="pv" style="color:var(--text-2)">${fmH(c.med)}</td><td class="pv" style="color:var(--text-2)">${f1(c.r6)}</td><td class="pv" style="color:var(--text-2)">${f1(c.r12)}</td><td class="pv">${c.cac!==null?fmH(c.cac):'<span style="color:var(--orange);font-weight:500">Falta registrar pauta</span>'}</td><td class="pv">${c.ratio!==null?c.ratio.toFixed(1)+'x':'—'}</td></tr>`;});
+  h+=`</table></div><div class="chart-card"><div class="yr" id="hCliF" style="width:max-content;margin-bottom:16px">${[['act','Activos'],['per','Se fueron'],['todos','Todos']].map(([a,t])=>`<button data-m="${a}" class="${a===HCLI?'on':''}" onclick="setCli('${a}')">${t}</button>`).join('')}</div><div id="cliT" style="overflow-x:auto">${cliTable()}</div></div>`;
+  // ---- Resistencia ----
+  const R=D.R=resist(V);
+  h+=`<div class="section-title" id="h-res2"><h2>Qué tan firme está el negocio</h2><div class="line"></div></div><div class="kpi-grid">`
+   +k(`Si se va ${R.top}`,fmH(R.sinTop),R.sinTop>=0?'var(--green)':'var(--red)','<span class="badge br">Profit por mes</span>',`Hoy el profit promedio es ${fmH(R.pm)} por mes y ese cliente paga ${fmH(R.topM)}. Supone los mismos gastos`)
+   +k('Gastos cubiertos por el recurrente',R.cob.toFixed(0)+'%',R.cob>=100?'var(--green)':'var(--orange)','',`Recurrente ${fmH(R.rec)} contra gastos de ${fmH(R.g)}. Promedio de 3 meses. Meta: más de 100%`)
+   +k('Meses de respaldo',R.run!==null?R.run.toFixed(1):'—',R.run===null?'var(--text-3)':R.run>=3?'var(--green)':'var(--red)','',R.run!==null?`Caja operativa + caja de ganancias (${fmH(R.caja)}) entre el gasto mensual. Meta: 3 o más`:'Falta el saldo de caja en CONFIG')
+   +k('Profit antes de lo que cobra Axel',fmH(R.pAx),'var(--accent)',`<span class="badge bx">Margen ${R.mAx.toFixed(0)}%</span>`,`12 meses. En nómina hay ${fmH(R.ax)} de Axel (${R.axP.toFixed(0)}% de los ingresos), además de los retiros`)
+   +k('Ingreso por persona',fmH(R.ipp),'var(--text-1)','<span class="badge bx">Por mes</span>',`${R.per} personas cobraron en promedio por mes en los últimos 3 meses`)+`</div>`;
+  return h;
+}
+function resist(V){
+  const D=HD,l3=hSum(D.closed.slice(-3)),lt=V.lt,g=l3.gOp/3,rec=l3.rec/3;
+  const [tk,tv]=Object.entries(lt.cli).sort((a,b)=>b[1]-a[1])[0]||['',0],mt=V.l12.filter(k=>D.H[k].cli[tk]>0).length||1,pm=(lt.i-lt.gOp)/12,topM=tv/12;
+  const c=(RAW&&RAW.config)||{},caja=typeof c.caja==='number'||typeof c.cajaGan==='number'?(c.caja||0)+(c.cajaGan||0):null;
+  const ax=V.l12.reduce((s,k)=>s+(D.H[k].per['Axel']||0),0),per=D.closed.slice(-3).reduce((s,k)=>s+Object.keys(D.H[k].per).filter(p=>p!=='Sin identificar').length,0)/3;
+  return{top:D.nom(tk),topM,topMeses:mt,pm,sinTop:pm-topM,g,rec,cob:g>0?rec/g*100:0,caja,run:caja!==null&&g>0?caja/g:null,ax,axP:lt.i>0?ax/lt.i*100:0,pAx:lt.i-lt.gOp+ax,mAx:lt.i>0?(lt.i-lt.gOp+ax)/lt.i*100:0,per:per.toFixed(0),ipp:per?l3.i/3/per:0};
+}
+
 function renderHist(){
   HD=buildHist(RAW.valid);const D=HD,n=D.curYM%12,yT=D.thisY,ys=D.years,rv=ys.slice().reverse();
   const L=hSum(D.closed.slice(-12)),L1=D.closed.length>=24?hSum(D.closed.slice(-24,-12)):null;
@@ -892,7 +981,7 @@ function renderHist(){
   const lc=cl(L).length,lc1=L1?cl(L1).length:null,tI=lc?L.i/lc/12:0,tI1=lc1?L1.i/lc1/12:null;
   const rLTM=`${mAb(D.closed.slice(-12)[0])} a ${mAb(uc)}`;
   let h=header({year:'histórico',sub:`Visión histórica ${ys[0]}–${ys[ys.length-1]} · Dirección general`},ys);
-  h+=`<nav class="nav">${[['h-res','Resumen'],['h-anual','Año por año'],['h-mes','Mes a mes'],['h-ltm','Tendencia 12 meses'],['h-cmp','Comparador'],['h-cli','Clientes'],['h-gas','Estructura de gasto'],['h-not','Origen de los datos']].map(([i,t])=>`<a href="#${i}">${t}</a>`).join('')}</nav>`;
+  h+=`<nav class="nav">${[['h-res','Resumen'],['h-anual','Año por año'],['h-mes','Mes a mes'],['h-ltm','Tendencia 12 meses'],['h-cmp','Comparador'],['h-cli','Clientes'],['h-val','Valor del cliente'],['h-res2','Firmeza'],['h-gas','Estructura de gasto'],['h-not','Origen de los datos']].map(([i,t])=>`<a href="#${i}">${t}</a>`).join('')}</nav>`;
   const k=(l,v,c,d,s)=>`<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-value" style="color:${c};font-size:28px">${v}</div><div class="kpi-sub">${d}</div><div class="note">${s}</div></div>`;
   const vs=(t,f)=>t===null||t===undefined?'Sin período anterior':'Antes: '+(f||fmH)(t);
   h+=`<div class="section-title" id="h-res" style="margin-top:10px"><h2>Últimos 12 meses cerrados</h2><span class="badge bx" style="margin-left:4px">${rLTM}</span><div class="line"></div></div><div class="kpi-grid">`
@@ -931,6 +1020,7 @@ function renderHist(){
   h+=`</table></div><div class="chart-card"><div class="chart-sub">Los 10 clientes que más facturaron en la historia</div><table class="pnl-t"><tr class="pnl-div"><td>Cliente</td>${ys.map(y=>`<td class="pv">${y}</td>`).join('')}<td class="pv">Total</td></tr>`;
   Object.entries(tot).sort((a,b)=>b[1]-a[1]).slice(0,10).forEach(([c,v])=>{h+=`<tr><td class="pl">${D.nom(c)}</td>${all.map(t=>`<td class="pv" style="color:var(--text-2);font-weight:500">${t.cli[c]?Math.round(t.cli[c]/1000)+'k':'—'}</td>`).join('')}<td class="pv" style="color:var(--accent-light)">${fmH(v)}</td></tr>`;});
   h+=`</table></div></div>`;
+  h+=renderValor(k);
   // Gasto
   const cats={};Y.forEach(t=>Object.entries(t.cat).forEach(([c,v])=>cats[c]=(cats[c]||0)+v));
   h+=`<div class="section-title" id="h-gas"><h2>Estructura de gasto</h2><div class="line"></div></div><div class="chart-card"><div class="chart-sub">Cuánto de cada peso que ingresa se va en cada concepto (% de los ingresos del año)</div><table class="pnl-t"><tr class="pnl-div"><td>Concepto</td>${Y.map(t=>`<td class="pv">${t.y}</td>`).join('')}</tr>`;
@@ -946,6 +1036,113 @@ function renderHist(){
   drawOverlay();
   const lk=D.closed.slice(11);
   new Chart(document.getElementById('hLtm'),{type:'line',data:{labels:lk.map(mAb),datasets:[['Ingresos 12 meses','#3dbb7d',x=>x.i],['Gastos op. 12 meses','#e04545',x=>x.gOp],['Profit op. 12 meses','#c59b3f',P]].map(([l,c,f])=>({label:l,data:lk.map((x,ix)=>Math.round(f(hSum(D.closed.slice(ix,ix+12))))),borderColor:c,backgroundColor:c,borderWidth:2.5,pointRadius:0,pointHoverRadius:5,tension:0.2}))},options:{responsive:true,interaction:{mode:'index',intersect:false},plugins:{legend:leg,tooltip:tip},scales:sc}});
+}
+
+// ═══════════════ ANALISTA IA ═══════════════
+// La pregunta va a un webhook de n8n, que guarda la clave de Claude y valida el código de acceso.
+// La IA pide datos con herramientas y las cuentas las hace este código sobre las filas del REGISTRO: la IA no suma.
+const IA_URL='https://axelalvarez.app.n8n.cloud/webhook/finanzas-ia';
+const IA={msgs:[],vista:[],ocupada:false,abierta:false};
+const IA_SUG=['Analiza todo el negocio y dime qué harías primero','¿Por qué bajó el margen este año?','¿Qué pasa si se va Urbano Park?','¿En qué gastos crecimos más contra 2025?','¿Qué tipo de cliente nos deja más dinero?','¿Cómo viene el pipeline de ventas?'];
+const iaCod=v=>{try{if(v===undefined)return localStorage.getItem('tc_ia')||'';if(v)localStorage.setItem('tc_ia',v);else localStorage.removeItem('tc_ia');}catch(e){}IA.cod=v===undefined?IA.cod:v;return IA.cod||'';};
+const H$=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const nz=s=>sa(String(s==null?'':s)).toLowerCase().trim();
+const ymS=k=>Math.floor(k/12)+'-'+String(k%12+1).padStart(2,'0');
+const sYm=s=>{const m=String(s||'').match(/^(\d{4})(?:-(\d{1,2}))?/);return m?{y:+m[1],m:m[2]?+m[2]-1:null}:null;};
+function iaFilas(){
+  const now=new Date(),cur=now.getFullYear()*12+now.getMonth(),hoy=new Date(now.getFullYear(),now.getMonth(),now.getDate(),23,59,59),out=[];
+  RAW.valid.forEach(r=>{const fd=pDate(r.Fecha),mes=canonMes(String(r.Mes||'').trim(),fd);if(!mes||!String(r.Mes||'').trim())return;const ym=rowYear(fd,MESES_ORDER.indexOf(mes))*12+MESES_ORDER.indexOf(mes);
+    if((fd&&fd>hoy)||ym>cur)return;
+    const cn=cN(r),cat0=String(r['Categoría']||r['Categoria']||'Otro').trim(),ing=r.Tipo==='Ingreso',eg=r.Tipo==='Egreso',nf=eg&&esNomina(r);
+    const clase=ing?(PASS_IN.includes(cn)?'pauta_repuesta':'ingreso'):eg?(cat0==='Retiro Socio'?'retiro_socio':cat0==='Impuestos'?'impuestos':'gasto_operativo'):'movimiento_interno';
+    const c=r.Cliente&&String(r.Cliente).trim();
+    out.push({ym,f:fd?fd.toISOString().slice(0,10):'',clase,categoria:nf?'Nómina':catShowName(cat0),subcategoria:String(r['Subcategoría']||r['Subcategoria']||'').trim(),cliente:c?HD.nom(canonCli(cliKey(c))):'',persona:nf||clase==='retiro_socio'?fp(r)||'Sin identificar':'',concepto:String(r.Concepto||'').trim(),m:pm(r['Monto MXN']),rec:clase==='ingreso'&&isRec(r)});});
+  return out;
+}
+function iaAgr(F,q,campo,val){
+  const lim=Math.min(Math.max(parseInt(q.limite,10)||40,1),80),tot=F.reduce((s,x)=>s+val(x),0);
+  if(q.modo==='filas'){const o=F.slice().sort((a,b)=>val(b)-val(a));return{total:Math.round(tot),filas_encontradas:F.length,mostradas:Math.min(lim,o.length),filas:o.slice(0,lim).map(campo.fila)};}
+  const ag=(q.agrupar_por||[]).slice(0,2),g={};F.forEach(x=>{const k=ag.map(a=>campo[a]?campo[a](x)||'(sin dato)':'').join(' | ')||'total';const o=g[k]=g[k]||{t:0,n:0};o.t+=val(x);o.n++;});
+  const cron=ag.length&&['anio','trimestre','mes'].includes(ag[0]);
+  const l=Object.entries(g).sort((a,b)=>cron?(a[0]<b[0]?-1:1):b[1].t-a[1].t);
+  return{total:Math.round(tot),filas_encontradas:F.length,grupos_encontrados:l.length,agrupado_por:ag,grupos:l.slice(0,lim).map(([k,o])=>({grupo:k,total:Math.round(o.t),filas:o.n})),...(l.length>lim?{aviso:`Se muestran ${lim} de ${l.length} grupos`}:{})};
+}
+function iaTool(n,q){
+  q=q||{};const d=sYm(q.desde),h=sYm(q.hasta),k0=d?d.y*12+(d.m===null?0:d.m):-Infinity,k1=h?h.y*12+(h.m===null?11:h.m):Infinity,tri=k=>Math.floor(k/12)+'-T'+(Math.floor(k%12/3)+1),nd=t=>nz(t).replace(/(.)\1+/g,'$1'),has=(a,b)=>!b||nd(a).includes(nd(b));// tolera letras dobles: TWILLIO = twilio
+  if(n==='consultar_registro'){
+    const F=iaFilas().filter(x=>(!q.clase||q.clase==='todas'||x.clase===q.clase)&&x.ym>=k0&&x.ym<=k1&&has(x.categoria,q.categoria)&&has(x.cliente,q.cliente)&&has(x.persona,q.persona)&&(!q.texto||has(x.concepto+' '+x.subcategoria,q.texto))&&(q.recurrente===undefined||q.recurrente===null||x.clase!=='ingreso'||x.rec===q.recurrente));
+    const C={anio:x=>String(Math.floor(x.ym/12)),trimestre:x=>tri(x.ym),mes:x=>ymS(x.ym),fila:x=>({mes:ymS(x.ym),fecha:x.f,clase:x.clase,categoria:x.categoria,subcategoria:x.subcategoria,cliente:x.cliente,persona:x.persona,concepto:x.concepto,monto:Math.round(x.m)})};['clase','categoria','subcategoria','cliente','persona','concepto'].forEach(c=>C[c]=x=>x[c]);
+    const r=iaAgr(F,q,C,x=>x.m);if(q.clase==='todas')r.aviso_total='El total mezcla ingresos y egresos: usa los grupos por clase';if(q.clase==='gasto_operativo'&&!q.persona&&!q.texto&&!q.cliente&&has('publicidad',q.categoria)){const p=iaFilas().filter(x=>x.clase==='pauta_repuesta'&&x.ym>=k0&&x.ym<=k1).reduce((s,x)=>s+x.m,0);if(p)r.nota=`El dashboard descuenta de Publicidad ${Math.round(p)} de pauta que repusieron los clientes en este período; aquí está sin descontar`;}
+    return r;}
+  if(n==='consultar_ventas'){
+    const F=(RAW.vRows||[]).map(v=>{const fd=pDate(v.Fecha),e=String(v.Etapa||'').trim(),u=nz(e);return{ym:fd?fd.getFullYear()*12+fd.getMonth():null,etapa:e,vendedor:String(v.Asignado||'').trim(),fuente:String(v.Fuente||'').trim(),nombre:String(v.Nombre||'').trim(),m:pm(v['Monto Cerrado']),cierre:pDate(v['Fecha Prevista Cierre']),estado:/perdido|abandonado|no calific/.test(u)?'perdidas':/firm/.test(u)||String(v['Fecha Firma']||'').trim()?'firmadas':'abiertas'};})
+      .filter(x=>x.etapa&&(!(d||h)||x.ym!==null&&x.ym>=k0&&x.ym<=k1)&&has(x.etapa,q.etapa)&&has(x.vendedor,q.vendedor)&&has(x.fuente,q.fuente)&&(!q.estado||q.estado==='todas'||x.estado===q.estado));
+    const C={mes:x=>x.ym===null?'':ymS(x.ym),etapa:x=>x.etapa,vendedor:x=>x.vendedor,fuente:x=>x.fuente,estado:x=>x.estado,fila:x=>({nombre:x.nombre,creada:x.ym===null?'':ymS(x.ym),etapa:x.etapa,estado:x.estado,vendedor:x.vendedor,fuente:x.fuente,monto:Math.round(x.m),cierre_previsto:x.cierre?x.cierre.toISOString().slice(0,10):''})};
+    return{...iaAgr(F,q,C,x=>x.m),nota:'total = suma del monto de las oportunidades, no dinero cobrado. filas = cantidad de oportunidades'};}
+  return{error:'Herramienta desconocida'};
+}
+function iaContexto(){
+  HD=buildHist(RAW.valid);const D=HD,V=D.V=valorCli(),R=resist(V),r=Math.round,P=x=>x.i-x.gOp,now=new Date();
+  const L=[`Hoy: ${now.toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'})}. Último mes cerrado: ${ymS(V.uc)}. El mes en curso está incompleto.`];
+  L.push('\nPOR AÑO (año en curso: solo meses cerrados)\naño|meses|ingresos|recurrente|gastos op|nómina|profit op|margen%|impuestos|retiros');
+  D.years.forEach(y=>{const t=hSum(D.closed.filter(k=>Math.floor(k/12)===y));if(t.n)L.push([y,t.n,r(t.i),r(t.rec),r(t.gOp),r(t.nom),r(P(t)),(P(t)/t.i*100).toFixed(1),r(t.imp),r(t.ret)].join('|'));});
+  L.push('\nPOR MES\nmes|ingresos|recurrente|gastos op|nómina|profit op');
+  D.yms.forEach(k=>{const h=D.H[k];L.push([ymS(k)+(k===D.curYM?' (en curso)':''),r(h.i),r(h.rec),r(h.gOp),r(h.nom),r(P(h))].join('|'));});
+  L.push(`\nMÉTRICAS DE CLIENTE\nValor promedio por cliente y mes (12 meses): ${r(V.a12)}. Mediana de clientes activos: ${r(V.tickMed)}.\nLTV histórico promedio: ${r(V.ltvHist)}; mediana: ${r(V.ltvMed)}. LTV proyectado del cliente típico: ${V.ltvProy?r(V.ltvProy):'sin dato'} (mediana mensual ÷ rotación).\nRotación mensual en 24 meses: ${V.r24.r!==null?(V.r24.r*100).toFixed(1):'sin dato'}%. Bajas: ${V.r24.out} en 24 meses, ${V.r12.out} en 12.\nRetención de ingresos a 12 meses (NRR): ${V.nrr!==null?V.nrr.toFixed(0):'sin dato'}%. Vida media de los clientes que se fueron: ${V.vidaPerd.toFixed(1)} meses.`);
+  L.push('Camadas: año|clientes nuevos|siguen activos|LTV promedio|% a 6 meses|% a 12 meses|CAC');V.coh.forEach(c=>L.push([c.y,c.n,c.act,r(c.ltv),c.r6===null?'-':r(c.r6),c.r12===null?'-':r(c.r12),c.cac===null?'falta registrar pauta':r(c.cac)].join('|')));
+  L.push('\nCLIENTES DE MAYOR VALOR: cliente|activo|desde|último pago|meses con pago|total');V.L.slice().sort((a,b)=>b.act-a.act||b.tot-a.tot).slice(0,40).forEach(o=>L.push([o.n,o.act?'sí':'no',ymS(o.ini),ymS(o.fin),o.ms.length,r(o.tot)].join('|')));
+  L.push(`\nFIRMEZA\nCliente mayor: ${R.top}, ${r(R.topM)} por mes en promedio de 12 meses. Profit promedio mensual: ${r(R.pm)}. Sin ese cliente y con los mismos gastos: ${r(R.sinTop)} por mes.\nRecurrente de 3 meses: ${r(R.rec)} por mes; gastos op: ${r(R.g)} por mes. Caja operativa más caja de ganancias: ${R.caja===null?'sin dato':r(R.caja)} (${R.run===null?'-':R.run.toFixed(1)} meses de gasto).\nNómina de Axel en 12 meses: ${r(R.ax)}. Personas que cobran por mes: ${R.per}.`);
+  const pr=(RAW.pRows||[]).filter(p=>p.Cliente).slice(0,40);if(pr.length)L.push('\nINGRESOS PREVISTOS Y BAJAS (carga manual)\n'+pr.map(p=>[p.Cliente,p.Concepto,p.Monto,p.Moneda,p['Mes inicio'],p['Año']||''].join('|')).join('\n'));
+  L.push(`\nCRITERIOS Y LÍMITES DE LOS DATOS
+- 2022 empieza en julio. Hasta febrero de 2023 las planillas estaban en USD y se convirtieron a MXN.
+- 2022 a 2024 tienen un total por concepto y mes (fecha = último día del mes). Desde 2025 hay movimiento por movimiento.
+- Recurrente contra pago único antes de 2026 es una estimación hecha con el nombre del cobro.
+- Diciembre 2025 parece incompleto: tiene muy pocos cobros cargados.
+- La nómina incluye lo que cobra Axel y parte de sus gastos personales. Los retiros de socios van aparte del gasto operativo.
+- Pauta de clientes que Trichter adelanta y el cliente repone no es ingreso. Los aportes de socios y préstamos son movimiento interno.
+- En 2026 hay cobros de rebilling de WhatsApp sin cliente asignado: cuentan como ingreso, pero no en las métricas por cliente.
+- Los cobros de clientes entran hasta el día 10 de cada mes.
+- CAC solo suma pauta propia y comisiones de venta registradas; la pauta propia de 2026 está casi sin registrar.
+- No hay costo por cliente, así que no se puede calcular el margen de cada cliente.`);
+  return L.join('\n');
+}
+// Markdown mínimo. Primero se escapa todo: nada de lo que llega puede insertar HTML.
+function iaMd(t){
+  const il=s=>s.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>');const out=[];let ul=null,tb=null;
+  const cierra=()=>{if(ul){out.push(`<${ul.t}>${ul.l.map(x=>`<li>${x}</li>`).join('')}</${ul.t}>`);ul=null;}if(tb){out.push(`<div style="overflow-x:auto"><table>${tb.map((f,i)=>`<tr>${f.map(c=>i?`<td>${il(c)}</td>`:`<th>${il(c)}</th>`).join('')}</tr>`).join('')}</table></div>`);tb=null;}};
+  H$(t).split('\n').forEach(l=>{const s=l.trim();let m;
+    if(/^\|.*\|$/.test(s)){if(ul)cierra();if(/^\|[\s:|-]+\|$/.test(s))return;(tb=tb||[]).push(s.slice(1,-1).split('|').map(c=>c.trim()));return;}
+    if((m=s.match(/^([-*•]|\d+\.)\s+(.*)/))){const ty=/\d/.test(m[1])?'ol':'ul';if(tb||(ul&&ul.t!==ty))cierra();(ul=ul||{t:ty,l:[]}).l.push(il(m[2]));return;}
+    cierra();if(!s)return;if((m=s.match(/^#{1,4}\s+(.*)/)))out.push(`<h4>${il(m[1])}</h4>`);else if(!/^-{3,}$/.test(s))out.push(`<p>${il(s)}</p>`);});
+  cierra();return out.join('');
+}
+async function iaPost(b){let r;try{r=await fetch(IA_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:iaCod()||iaCod(undefined),...b})});}catch(e){throw new Error('No se pudo conectar con el analista. Revisa tu conexión e intenta de nuevo.');}
+  let j={};try{j=await r.json();}catch(e){}if(r.status===401){iaCod('');throw Object.assign(new Error('Código de acceso incorrecto'),{cod:true});}if(!r.ok||!j.ok)throw new Error(j.error||`El analista no respondió (${r.status}). Intenta de nuevo.`);return j;}
+async function iaPreguntar(q){
+  q=String(q||'').trim();if(!q||IA.ocupada||!RAW)return;const n0=IA.msgs.length;IA.ocupada=true;IA.vista.push({r:'u',t:q});IA.msgs.push({role:'user',content:q});IA.estado='Pensando…';iaDraw();
+  try{const contexto=iaContexto();let usadas=0;
+    for(let i=0;i<8;i++){const j=await iaPost({contexto,mensajes:IA.msgs});const c=Array.isArray(j.content)?j.content:[];IA.msgs.push({role:'assistant',content:c});
+      const tu=c.filter(x=>x.type==='tool_use');
+      if(j.stop_reason!=='tool_use'||!tu.length){const t=c.filter(x=>x.type==='text').map(x=>x.text).join('\n').trim();if(!t)throw new Error('El analista devolvió una respuesta vacía. Intenta de nuevo.');IA.vista.push({r:'a',t:t+(j.stop_reason==='max_tokens'?'\n\n(La respuesta quedó cortada. Pide que continúe.)':''),n:usadas});break;}
+      if(i===7)throw new Error('La pregunta necesitó demasiadas consultas. Prueba con una más concreta.');
+      usadas+=tu.length;IA.estado=`Consultando los datos (${usadas})…`;iaDraw();
+      IA.msgs.push({role:'user',content:tu.map(x=>{let o,er=false;try{o=iaTool(x.name,x.input);}catch(e){o={error:String(e.message||e)};er=true;}return{type:'tool_result',tool_use_id:x.id,content:JSON.stringify(o).slice(0,24000),...(er?{is_error:true}:{})};})});}
+  }catch(e){IA.msgs=IA.msgs.slice(0,n0);IA.vista.push({r:'e',t:e.message,q});if(e.cod)IA.vista=IA.vista.slice(0,-2);IA.aviso=e.cod?e.message:'';}
+  IA.ocupada=false;iaDraw();
+}
+async function iaEntrar(v){v=String(v||'').trim();if(!v)return;iaCod(v);IA.aviso='Comprobando…';iaDraw();try{await iaPost({probar:true});IA.aviso='';IA.ok=true;}catch(e){IA.aviso=e.message;if(!e.cod)IA.ok=false;iaCod('');}iaDraw();}
+function iaNueva(){IA.msgs=[];IA.vista=[];iaDraw();}
+function iaAbrir(v){IA.abierta=v;document.getElementById('iaP').classList.toggle('on',v);if(v)iaDraw();}
+function iaDraw(){
+  const b=document.getElementById('iaB');if(!b)return;const cod=IA.cod||iaCod();if(cod&&!IA.cod)IA.cod=cod;
+  if(!cod){b.innerHTML=`<div class="ia-in"><p style="margin-bottom:14px">Haz preguntas sobre los números de la empresa. La IA consulta el REGISTRO y el pipeline de ventas.</p><form onsubmit="event.preventDefault();iaEntrar(this.c.value)"><label class="kpi-label" for="iaC">Código de acceso</label><input id="iaC" name="c" type="password" class="sel" style="width:100%;margin-bottom:12px" autocomplete="current-password"><button class="btn btn-accent">Entrar</button></form>${IA.aviso?`<div class="note" style="color:var(--orange)">${H$(IA.aviso)}</div>`:''}</div>`;return;}
+  if(!document.getElementById('iaL'))b.innerHTML=`<div id="iaL" class="ia-l" aria-live="polite"></div><form class="ia-f" onsubmit="event.preventDefault();const q=this.q.value;if(q.trim()&&!IA.ocupada){this.q.value='';iaPreguntar(q);}"><textarea name="q" rows="2" class="sel" aria-label="Tu pregunta" placeholder="Escribe tu pregunta" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.form.requestSubmit();}"></textarea><button class="btn btn-accent">Enviar</button></form>`;
+  const l=document.getElementById('iaL');
+  l.innerHTML=(IA.vista.length?'':`<div class="note" style="margin:0 0 12px">Pregunta lo que quieras sobre ingresos, gastos, clientes o ventas. Algunas ideas:</div>${IA_SUG.map((s,i)=>`<button class="ia-s" onclick="iaPreguntar(IA_SUG[${i}])">${H$(s)}</button>`).join('')}`)
+    +IA.vista.map((m,i)=>m.r==='u'?`<div class="ia-u">${H$(m.t)}</div>`:m.r==='e'?`<div class="ia-e">${H$(m.t)} <button class="ia-s" style="margin-top:8px" onclick="const q=IA.vista[${i}].q;IA.vista.splice(${i-1},2);iaPreguntar(q)">Reintentar</button></div>`:`<div class="ia-a">${iaMd(m.t)}${m.n?`<div class="note">Revisó los datos con ${m.n} ${m.n===1?'consulta':'consultas'}</div>`:''}</div>`).join('')
+    +(IA.ocupada?`<div class="note"><span class="spinner" style="width:14px;height:14px;border-width:2px;margin:0 8px -2px 0"></span>${IA.estado}</div>`:'');
+  const u=l.querySelectorAll('.ia-u');if(IA.vista.length){if(IA.ocupada)l.scrollTop=l.scrollHeight;else if(u.length)l.scrollTop=u[u.length-1].offsetTop-12;}
+  const bt=b.querySelector('.ia-f button');if(bt)bt.disabled=IA.ocupada;
 }
 
 function render(data){
@@ -1186,6 +1383,7 @@ async function loadDashboard(silent){
 }
 loadDashboard();
 setInterval(()=>loadDashboard(true),5*60*1000);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&IA.abierta)iaAbrir(false);});
 </script>
 </body>
 </html>
