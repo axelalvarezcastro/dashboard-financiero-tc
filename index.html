@@ -127,7 +127,7 @@
     .sel:focus{outline:none;border-color:var(--accent);}
     .heat td{padding:9px 7px;font-size:12.5px;border:2px solid var(--card);}
     #iaP{position:fixed;top:0;right:0;bottom:0;width:min(480px,100vw);background:var(--card);border-left:1px solid var(--border2);z-index:50;display:flex;flex-direction:column;visibility:hidden;transform:translateX(100%);transition:transform .2s,visibility .2s;}
-    #iaF{position:fixed;right:20px;bottom:20px;z-index:40;background:var(--accent);color:#090909;border:0;border-radius:999px;padding:14px 22px;font:600 14px 'Poppins',sans-serif;cursor:pointer;box-shadow:0 8px 30px #000a;}#iaF:hover{background:var(--accent-light);}#iaP.on~#iaF{display:none;}
+    .yr button{white-space:nowrap;flex-shrink:0;}#iaF{position:fixed;right:20px;bottom:20px;z-index:40;background:var(--accent);color:#090909;border:0;border-radius:999px;padding:14px 22px;font:600 14px 'Poppins',sans-serif;cursor:pointer;box-shadow:0 8px 30px #000a;}#iaF:hover{background:var(--accent-light);}#iaP.on~#iaF{display:none;}
     #iaP.on{visibility:visible;transform:none;box-shadow:-20px 0 60px #000a;}
     #iaB{flex:1;min-height:0;display:flex;flex-direction:column;}
     .ia-h{display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid var(--border2);font-size:16px;color:var(--accent);}
@@ -187,8 +187,9 @@ const SIG={
 let YEAR=(()=>{const y=new Date().getFullYear(),q=parseInt(new URLSearchParams(location.search).get('anio'),10);return q>=MIN_YEAR&&q<=y?q:y;})();
 let HIST=new URLSearchParams(location.search).get('anio')==='historico';// vista histórica multianual
 let RAW=null;
-function show(){if(HIST)renderHist();else render(processData(RAW.valid,RAW.forecast,RAW.config,RAW.vRows,RAW.pRows));}
-function setYear(y){HIST=y==='historico';if(!HIST)YEAR=y;try{const u=new URL(location.href);if(y===new Date().getFullYear())u.searchParams.delete('anio');else u.searchParams.set('anio',y);history.replaceState(null,'',u);}catch(e){}
+let REN=new URLSearchParams(location.search).get('anio')==='rentabilidad';// costo y margen por cliente
+function show(){if(REN)renderCostos();else if(HIST)renderHist();else render(processData(RAW.valid,RAW.forecast,RAW.config,RAW.vRows,RAW.pRows));}
+function setYear(y){HIST=y==='historico';REN=y==='rentabilidad';if(!HIST&&!REN)YEAR=y;try{const u=new URL(location.href);if(y===new Date().getFullYear())u.searchParams.delete('anio');else u.searchParams.set('anio',y);history.replaceState(null,'',u);}catch(e){}
   if(RAW){SILENT=false;show();window.scrollTo(0,0);}}
 const SHOW_ALERTS=false;   // banners del encabezado
 const SHOW_AUDIT=false;    // panel de Auditoría de Datos (la lógica sigue activa por si se reactiva)
@@ -805,7 +806,7 @@ function header(o,ys){const now=new Date();
       <div><div class="title">Finanzas — Trichter Consulting</div><div class="subtitle">${o.sub}</div></div>
     </div>
     <div class="header-right">
-      ${ys.length>1?`<div class="yr"><button class="${o.year==='histórico'?'on':''}" onclick="setYear('historico')">Histórico</button>${ys.map(y=>`<button class="${y===o.year?'on':''}" onclick="setYear(${y})">${y}</button>`).join('')}</div>`:''}
+      ${ys.length>1?`<div class="yr"><button class="${o.year==='histórico'?'on':''}" onclick="setYear('historico')">Histórico</button><button class="${o.year==='rentabilidad'?'on':''}" onclick="setYear('rentabilidad')">Costo por cliente</button>${ys.map(y=>`<button class="${y===o.year?'on':''}" onclick="setYear(${y})">${y}</button>`).join('')}</div>`:''}
       <a href="ventas/" class="btn btn-ghost">Pipeline de Ventas →</a>
       <span class="last-update">${now.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</span>
       <button class="btn btn-ghost" onclick="loadDashboard()">↻ Actualizar</button>
@@ -1084,6 +1085,91 @@ function iaTool(n,q){
     return{...iaAgr(F,q,C,x=>x.m),nota:'total = suma del monto de las oportunidades, no dinero cobrado. filas = cantidad de oportunidades'};}
   return{error:'Herramienta desconocida'};
 }
+// ═══════════════ COSTO Y MARGEN POR CLIENTE (horas de ClickUp) ═══════════════
+// HORAS_CLICKUP la escribe n8n tres veces por día. REPARTO_COSTOS tiene las reglas editables a mano.
+// El costo de cada persona se reparte según en qué usó las horas que registró: lo que no anotó no se pierde, se prorratea.
+const PAGO_NOM=15,PAGO_GHL=5;// pagos hasta ese día corresponden al mes anterior
+const MUESTRA_MIN=60;// % de tareas terminadas con tiempo para dar por bueno el margen
+const INTERNOS={interno:'Trabajo interno y Growth','sin cliente':'Delivery sin cliente','sin repartir':'Sin repartir'};
+let CM_SEL=null;
+const persona=s=>epT(s)||String(s||'').trim()||'Sin persona';
+const ymDe=(fd,tope)=>{const k=fd.getFullYear()*12+fd.getMonth();return fd.getDate()<=tope?k-1:k;};
+function mesesCosto(){const s=new Set((RAW.hRows||[]).map(r=>sYm(r.Mes)).filter(Boolean).map(o=>o.y*12+o.m));return[...s].sort((a,b)=>a-b);}
+// Un mes se puede cerrar cuando ya pasó el día 15 del mes siguiente (ya se pagaron sus honorarios)
+function mesCerrado(ym){const n=new Date();return n.getFullYear()*12+n.getMonth()-ym>1||(n.getFullYear()*12+n.getMonth()-ym===1&&n.getDate()>PAGO_NOM);}
+function calcCosto(ym){
+  const D=HD,rep=RAW.repRows||[],cerr=mesCerrado(ym),ymC=cerr?ym:ym-1,num=v=>typeof v==='number'?v:pm(v),R={ym,cerr,cli:{},per:{},recortes:[]};
+  const key=n=>{const k=cliKey(n);return INTERNOS[k]!==undefined?k:canonCli(k.replace(/^alpha realtors$/,'alpharealtors'));};
+  const C=n=>{const k=key(n);if(!R.cli[k])R.cli[k]={k,n:INTERNOS[k]||(D.nom(k)!==k?D.nom(k):String(n).trim()),int:INTERNOS[k]!==undefined,ing:0,eq:0,dir:0,h:0,ter:0,con:0};return R.cli[k];};
+  const P=n=>R.per[n]=R.per[n]||{n,h:0,dest:{},costo:0,ter:0,con:0,regla:false,rec:0};
+  (RAW.hRows||[]).forEach(r=>{const o=sYm(r.Mes);if(!o||o.y*12+o.m!==ym)return;const h=num(r.Horas),p=P(persona(r.Persona)),c=C(r.Cliente);p.h+=h;c.h+=h;p.dest[c.k]=(p.dest[c.k]||0)+h;
+    const x=num(r.Recorte);if(x>0){p.rec+=x;R.recortes.push({p:p.n,f:r.Fecha,x,c:c.n});}});
+  (RAW.tRows||[]).forEach(r=>{const o=sYm(r.Mes);if(!o||o.y*12+o.m!==ym)return;const t=num(r.Terminadas),w=num(r['Con tiempo']),c=C(r.Cliente);c.ter+=t;c.con+=w;
+    if(!/^(varias personas|sin asignar)$/i.test(String(r.Persona)))[P(persona(r.Persona))].forEach(p=>{p.ter+=t;p.con+=w;});});
+  // Costo de cada persona: nómina pagada por ese mes, o el valor fijo de REPARTO_COSTOS
+  let ghl=0;
+  RAW.valid.forEach(r=>{if(r.Tipo!=='Egreso')return;const fd=pDate(r.Fecha);if(!fd)return;
+    if(esNomina(r)){if(ymDe(fd,PAGO_NOM)===ymC)P(fp(r)||epT(r.Cliente)||'Otros').costo+=pm(r['Monto MXN']);return;}
+    if(/go ?high ?level|\bghl\b/.test(cliKey(r.Concepto+' '+(r['Subcategoría']||r['Subcategoria']||'')))&&ymDe(fd,PAGO_GHL)===ym)ghl+=pm(r['Monto MXN']);});
+  const reg={};
+  rep.forEach(r=>{const t=cliKey(r.Tipo),v=r.Valor;if(v===''||v===null||v===undefined)return;
+    if(t==='costo mensual')P(persona(r.Nombre)).costo=num(v);
+    else if(t==='persona'&&r.Destino)(reg[persona(r.Nombre)]=reg[persona(r.Nombre)]||[]).push([r.Destino,num(v)]);
+    else if(t==='gasto'&&/high ?level/.test(cliKey(r.Nombre))&&r.Destino){const x=Math.max(0,ghl-num(v));if(x>0)C(r.Destino).dir+=x;}});
+  Object.values(R.per).forEach(p=>{const g=reg[p.n];let dd;
+    if(g){p.regla=true;const s=g.reduce((a,[,v])=>a+v,0)||1;dd=g.map(([d,v])=>[C(d),v/s]);}
+    else if(p.h>0)dd=Object.entries(p.dest).map(([k,h])=>[R.cli[k],h/p.h]);
+    else dd=[[C('Interno'),1]];
+    p.rep=dd.map(([c,s])=>{c.eq+=p.costo*s;return{c,s};}).sort((a,b)=>b.s-a.s);});
+  if(D.H[ym])Object.entries(D.H[ym].cli).forEach(([k,v])=>{if(v>0)C(D.nom(k)).ing+=v;});
+  const L=Object.values(R.cli);L.forEach(c=>{c.cob=c.ter?c.con/c.ter*100:null;c.mar=c.h>0||c.eq>0?c.ing-c.eq-c.dir:null;});
+  R.ext=L.filter(c=>!c.int).sort((a,b)=>b.ing-a.ing||b.eq-a.eq);R.int=L.filter(c=>c.int&&(c.eq>0||c.h>0)).sort((a,b)=>b.eq-a.eq);
+  const S=(l,f)=>l.reduce((a,c)=>a+c[f],0),m=R.ext.filter(c=>c.mar!==null&&c.ing>0);
+  R.t={ing:S(R.ext,'ing'),eq:S(R.ext,'eq'),dir:S(R.ext,'dir'),h:S(L,'h'),hc:S(R.ext,'h'),ter:S(L,'ter'),con:S(L,'con'),eqT:S(L,'eq')};R.t.mar=R.t.ing-R.t.eq-R.t.dir;R.t.cob=R.t.ter?R.t.con/R.t.ter*100:null;
+  R.top=m.slice().sort((a,b)=>b.mar-a.mar)[0]||null;return R;
+}
+function setMesCosto(k){CM_SEL=k;renderCostos();}
+function renderCostos(){
+  HD=buildHist(RAW.valid);const ms=mesesCosto(),ys=HD.years,mL=k=>MESES_ORDER[k%12]+' '+Math.floor(k/12),pc=v=>v===null?'—':v.toFixed(0)+'%';
+  let h=header({year:'rentabilidad',sub:'Costo y margen por cliente · Horas de ClickUp'},ys);
+  if(!ms.length){h+=`<div class="chart-card" style="margin-top:20px">Todavía no hay horas de ClickUp en la planilla. Las carga el flujo de n8n a las 7, 13 y 19 h.</div>`;}
+  else{
+    if(!ms.includes(CM_SEL))CM_SEL=ms.filter(mesCerrado).pop()||ms[ms.length-1];
+    const R=calcCosto(CM_SEL),T=R.t,ant=ms.includes(CM_SEL-1)?calcCosto(CM_SEL-1):null,ok=T.cob!==null&&T.cob>=MUESTRA_MIN;
+    const k=(l,v,c,d,s)=>`<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-value" style="color:${c};font-size:28px">${v}</div><div class="kpi-sub">${d}</div><div class="note">${s}</div></div>`;
+    h+=`<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:20px 0 16px"><div class="yr">${ms.map(m=>`<button class="${m===CM_SEL?'on':''}" onclick="setMesCosto(${m})">${mL(m)}${mesCerrado(m)?'':' (en curso)'}</button>`).join('')}</div>${RAW.hAct?`<span class="note" style="margin:0">ClickUp actualizado: ${H$(RAW.hAct)}</span>`:''}</div>`;
+    if(!ok)h+=`<div class="alert-banner amber"><span class="alert-dot amber"></span><span><b>Resultado preliminar.</b> ${pc(T.cob)} de las tareas terminadas tiene tiempo registrado (${T.con} de ${T.ter}). Los márgenes son confiables a partir de ${MUESTRA_MIN}%.</span></div>`;
+    if(!R.cerr)h+=`<div class="alert-banner amber"><span class="alert-dot amber"></span><span><b>Mes en curso.</b> El costo del equipo es el de ${mL(CM_SEL-1).toLowerCase()}, porque los honorarios de este mes se pagan en la primera quincena del siguiente. El margen se calcula al cerrar.</span></div>`;
+    const cmpCob=ant&&ant.t.cob!==null&&T.cob!==null?dBadge(T.cob-ant.t.cob,false,' pts'):'';
+    h+=`<div class="kpi-grid">`
+     +(R.cerr?k('Margen de los clientes',fmH(T.mar),T.mar>=0?'var(--green)':'var(--red)',T.ing>0?`<span class="badge bx">${(T.mar/T.ing*100).toFixed(0)}% de lo que pagan</span>`:'','Ingresos menos equipo y recargas. Antes de gastos generales y de lo que cobra Axel'):k('Ingresos del mes a hoy',fmH(T.ing),'var(--green)','','Cobros de clientes registrados'))
+     +(R.cerr&&R.top?k('Cliente que más margen deja',R.top.n,'var(--accent)',`<span class="badge bx">${fmH(R.top.mar)}</span>`,`${(R.top.mar/R.top.ing*100).toFixed(0)}% de lo que paga`):'')
+     +k('Horas en clientes',T.h?pc(T.hc/T.h*100):'—','var(--accent-light)','',`${T.hc.toFixed(0)} de ${T.h.toFixed(0)} horas registradas. El resto es trabajo interno y Growth`)
+     +k('Tareas con tiempo',pc(T.cob),ok?'var(--green)':'var(--orange)',cmpCob,`${T.con} de ${T.ter} terminadas. Meta: ${MUESTRA_MIN}% o más`)+`</div>`;
+    // Clientes
+    const tag=(t,c)=>`<span class="tag" style="color:var(--${c})">${t}</span>`;
+    h+=`<div class="section-title" id="c-cli"><h2>Margen por cliente</h2><div class="line"></div></div><div class="chart-card" style="overflow-x:auto"><table class="pnl-t" style="min-width:820px"><tr class="pnl-div"><td>Cliente</td><td class="pv">Ingresos</td><td class="pv">Equipo</td><td class="pv">Recargas</td><td class="pv">Margen</td><td class="pv">Margen %</td><td class="pv">Horas</td><td class="pv">Ingreso por hora</td><td class="pv">Tareas con tiempo</td></tr>`;
+    R.ext.forEach(c=>{const m=R.cerr&&c.mar!==null&&c.ing>0;h+=`<tr><td class="pl">${H$(c.n)}${c.h===0?tag('Sin horas','orange'):c.cob!==null&&c.cob<MUESTRA_MIN?tag('Muestra baja','orange'):c.h<4?tag('Pocas horas','orange'):''}</td><td class="pv">${c.ing?fmH(c.ing):'—'}</td><td class="pv" style="color:var(--text-2)">${c.eq?fmH(c.eq):'—'}</td><td class="pv" style="color:var(--text-2)">${c.dir?fmH(c.dir):'—'}</td><td class="pv" style="color:var(--${m?(c.mar>=0?'green':'red'):'text-3'})">${m?fmH(c.mar):'—'}</td><td class="pv">${m?(c.mar/c.ing*100).toFixed(0)+'%':'—'}</td><td class="pv" style="color:var(--text-2)">${c.h?c.h.toFixed(1):'—'}</td><td class="pv" style="color:var(--text-2)">${c.h>0&&c.ing?fmH(c.ing/c.h):'—'}</td><td class="pv" style="color:var(--text-2)">${c.ter?`${c.con} de ${c.ter}`:'—'}</td></tr>`;});
+    h+=`<tr class="pnl-tot"><td class="pl">Total clientes</td><td class="pv">${fmH(T.ing)}</td><td class="pv">${fmH(T.eq)}</td><td class="pv">${T.dir?fmH(T.dir):'—'}</td><td class="pv">${R.cerr?fmH(T.mar):'—'}</td><td class="pv">${R.cerr&&T.ing>0?(T.mar/T.ing*100).toFixed(0)+'%':'—'}</td><td class="pv">${T.hc.toFixed(1)}</td><td class="pv">${T.hc?fmH(T.ing/T.hc):'—'}</td><td class="pv"></td></tr>`;
+    R.int.forEach(c=>{h+=`<tr><td class="pl" style="color:var(--text-2)">${c.n}${c.k==='sin repartir'?' · '+Object.values(R.per).filter(p=>p.costo>0&&p.rep.some(x=>x.c.k===c.k)).map(p=>H$(p.n)).join(', ')+tag('Definir %','orange'):''}</td><td class="pv">—</td><td class="pv" style="color:var(--text-2)">${fmH(c.eq)}</td><td class="pv">—</td><td class="pv">—</td><td class="pv">—</td><td class="pv" style="color:var(--text-2)">${c.h?c.h.toFixed(1):'—'}</td><td class="pv">—</td><td class="pv" style="color:var(--text-2)">${c.ter?`${c.con} de ${c.ter}`:'—'}</td></tr>`;});
+    h+=`</table><div class="note">El margen no descuenta gastos generales (herramientas, publicidad propia) ni el trabajo interno. "Sin horas": el cliente pagó, pero nadie registró tiempo en sus tareas.</div></div>`;
+    // Personas
+    const PL2=Object.values(R.per).filter(p=>p.h>0||p.ter>0).sort((a,b)=>b.h-a.h);
+    h+=`<div class="section-title" id="c-per"><h2>Registro de tiempo del equipo</h2><div class="line"></div></div><div class="chart-card" style="overflow-x:auto"><table class="pnl-t" style="min-width:760px"><tr class="pnl-div"><td>Persona</td><td class="pv">Horas</td><td class="pv">Tareas con tiempo</td><td class="pv">% con tiempo</td>${ant?`<td class="pv">${mAb(CM_SEL-1)}</td>`:''}<td>En qué usó el tiempo</td></tr>`;
+    PL2.forEach(p=>{const q=p.ter?p.con/p.ter*100:null,a=ant&&ant.per[p.n],qa=a&&a.ter?a.con/a.ter*100:null;
+      h+=`<tr><td class="pl">${H$(p.n)}</td><td class="pv">${p.h?p.h.toFixed(1):'—'}</td><td class="pv" style="color:var(--text-2)">${p.ter?`${p.con} de ${p.ter}`:'—'}</td><td class="pv" style="color:var(--${q===null?'text-3':q>=MUESTRA_MIN?'green':q>0?'orange':'red'})">${pc(q)}</td>${ant?`<td class="pv" style="color:var(--text-2)">${pc(qa)}</td>`:''}<td style="color:var(--text-2);font-size:12.5px">${p.regla?`Reparto fijo: ${p.rep.map(x=>`${H$(x.c.n)} ${(x.s*100).toFixed(0)}%`).join(' · ')}`:p.h>0?p.rep.map(x=>`${H$(x.c.n)} ${(x.s*100).toFixed(0)}%`).join(' · '):'Sin horas registradas'}</td></tr>`;});
+    h+=`</table>${R.recortes.length?`<div class="note" style="color:var(--orange)">Cronómetros que quedaron corriendo (cuentan como 8 horas; conviene corregirlos en ClickUp): ${R.recortes.map(x=>`${H$(x.p)}, ${fmtD(pDate(x.f))}, ${H$(x.c)} (${(x.x+8).toFixed(0)} h)`).join(' · ')}.</div>`:''}<div class="note">Las tareas de varias personas o sin asignar cuentan en el total, pero no en esta tabla.</div></div>`;
+    h+=`<div class="section-title" id="c-not"><h2>Cómo se calcula</h2><div class="line"></div></div><div class="chart-card"><div class="note" style="margin:0">Equipo: lo que cobró cada persona por ese mes, repartido según las horas que registró en cada cliente. Los pagos hasta el día ${PAGO_NOM} son del mes anterior.<br>Recargas: lo que GoHighLevel cobra por encima del plan fijo. Hoy va completo a Urbano Park.<br>Un registro de más de 10 horas seguidas cuenta como 8.<br>Las reglas (reparto fijo de una persona, costo mensual, plan de GoHighLevel) se editan en la pestaña REPARTO_COSTOS de la planilla.</div></div>`;
+  }
+  h+=`<div class="footer"><p>Trichter Consulting · Costo por cliente · Datos desde ClickUp y Google Sheets</p></div>`;
+  if(window.Chart&&Chart.instances)Object.values(Chart.instances).forEach(c=>c.destroy());
+  document.title='Costo por cliente — Trichter Consulting';document.getElementById('app').innerHTML=h;
+}
+// Resumen para la IA
+function costosTxt(){const ms=mesesCosto();if(!ms.length)return'';const r=Math.round;
+  return'\nCOSTO POR CLIENTE (horas de ClickUp desde noviembre de 2026)\n'+ms.map(k=>{const R=calcCosto(k),T=R.t;return`${ymS(k)}${R.cerr?'':' (en curso: costo estimado con el mes anterior, sin margen)'}. Tareas terminadas con tiempo registrado: ${T.con} de ${T.ter}.${T.cob<MUESTRA_MIN?' Muestra baja: tratar los márgenes como preliminares.':''}\ncliente|ingresos|equipo|recargas|margen|horas|tareas con tiempo\n`+R.ext.concat(R.int).map(c=>[c.n,r(c.ing),r(c.eq),r(c.dir),R.cerr&&!c.int&&c.mar!==null&&c.ing>0?r(c.mar):'-',c.h.toFixed(1),`${c.con} de ${c.ter}`].join('|')).join('\n')+'\nPersona|horas|tareas con tiempo|reparto\n'+Object.values(R.per).filter(p=>p.h||p.ter).map(p=>[p.n,p.h.toFixed(1),`${p.con} de ${p.ter}`,p.rep.map(x=>x.c.n+' '+(x.s*100).toFixed(0)+'%').join(', ')].join('|')).join('\n');}).join('\n')
+  +'\nMargen = ingresos − equipo − recargas de GoHighLevel; no descuenta gastos generales, trabajo interno ni lo que cobra Axel.';}
+
 function iaContexto(){
   HD=buildHist(RAW.valid);const D=HD,V=D.V=valorCli(),R=resist(V),r=Math.round,P=x=>x.i-x.gOp,now=new Date();
   const L=[`Hoy: ${now.toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'})}. Último mes cerrado: ${ymS(V.uc)}. El mes en curso está incompleto.`];
@@ -1105,8 +1191,8 @@ function iaContexto(){
 - Pauta de clientes que Trichter adelanta y el cliente repone no es ingreso. Los aportes de socios y préstamos son movimiento interno.
 - El rebilling de plantillas de WhatsApp de 2026 es de Urbano Park. Es ingreso con costo asociado (recargas), no ganancia limpia.
 - Los cobros de clientes entran hasta el día 10 de cada mes.
-- CAC solo suma pauta propia y comisiones de venta registradas; en 2026 Trichter invirtió muy poco en pauta y, según Axel, ningún cliente llegó por publicidad: llegaron por orgánico y por motores de IA.
-- No hay costo por cliente, así que no se puede calcular el margen de cada cliente.`);
+- CAC solo suma pauta propia y comisiones de venta registradas; en 2026 Trichter invirtió muy poco en pauta y, según Axel, ningún cliente llegó por publicidad: llegaron por orgánico y por motores de IA.`);
+  try{L.push(costosTxt());}catch(e){console.error(e);}
   return L.join('\n');
 }
 // Markdown mínimo. Primero se escapa todo: nada de lo que llega puede insertar HTML.
@@ -1366,6 +1452,9 @@ async function loadDashboard(silent){
   if(!silent)document.getElementById('app').innerHTML='<div class="loading"><div class="spinner"></div><p>Cargando datos...</p></div>';
   try{
     const[rows,fRows,cRows,vRows,pRows]=await Promise.all([fetchSheet(SHEET_NAME),fetchSheet('FORECAST'),fetchSheet('CONFIG','I1:O2').catch(()=>[]),fetchSheet('VENTAS').catch(()=>[]),fetchSheet('INGRESOS_PREVISTOS','A1:J60').catch(()=>[])]);
+    // gviz devuelve otra pestaña si la pedida no existe: se comprueban los encabezados
+    const si=(k,l)=>l.length&&k in l[0]?l:[];
+    const[hRows,tRows,aRows,repRows]=await Promise.all([fetchSheet('HORAS_CLICKUP','A1:H6000').then(l=>si('Horas',l).filter(r=>r.Fecha)).catch(()=>[]),fetchSheet('HORAS_CLICKUP','I1:M6000').then(l=>si('Terminadas',l).filter(r=>r.Mes)).catch(()=>[]),fetchSheet('HORAS_CLICKUP','O1:P2').then(l=>si('Actualizado',l)).catch(()=>[]),fetchSheet('REPARTO_COSTOS','A1:E60').then(l=>si('Destino',l).filter(r=>r.Tipo)).catch(()=>[])]);
     // CONFIG!I1:L2 → Caja actual (MXN) | Fecha de la caja | Egresos pendientes del mes (MXN) | Probabilidad de cierre
     const config={};const c0=cRows[0]||{};
     Object.entries(c0).forEach(([k,v])=>{const kk=sa(k).toLowerCase();if(v===''||v===null)return;
@@ -1379,7 +1468,7 @@ async function loadDashboard(silent){
     const valid=rows.filter(r=>r.Tipo);
     const forecast={};
     fRows.forEach(r=>{const mes=canonMes(r.Mes,null);const c=(r.Concepto||'').trim();if(!mes)return;const fy=parseInt(r['Año']||r['Ano']||'',10)||BASE_YEAR;const F=forecast[fy]=forecast[fy]||{};if(!F[mes])F[mes]={};const p=typeof r.Proyectado==='number'?r.Proyectado:pm(r.Proyectado);if(c==='Total Ingresos')F[mes].ingProyectado=p;if(c==='Total Gastos')F[mes].gastoProyectado=p;});
-    RAW={valid,forecast,config,vRows,pRows};
+    RAW={valid,forecast,config,vRows,pRows,hRows,tRows,repRows,hAct:aRows[0]?aRows[0].Actualizado:''};
     show();
     if(silent)window.scrollTo(0,y0);
   }catch(err){if(silent)return;document.getElementById('app').innerHTML=`<div class="loading"><p style="color:var(--red);font-size:16px;margin-bottom:12px">Error cargando datos</p><p style="color:var(--text-2);font-size:13px">${err.message}</p><button class="btn btn-accent" style="margin-top:20px" onclick="loadDashboard()">Reintentar</button></div>`;}
